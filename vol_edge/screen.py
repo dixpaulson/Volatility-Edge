@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import pandas as pd
 
 from . import market_data as md
-from .options import ET, atm_quote, choose_expiry
+from .options import ET, atm_quote, choose_expiry, rank_expiries
 from .volatility import forecast_volatility
 
 
@@ -45,21 +45,28 @@ def screen_one(yahoo: str, df: pd.DataFrame, now: dt.datetime, r: float, cfg: di
         today = now.astimezone(ET).date()
         earnings = md.next_earnings(tk, today)
         row["next_earnings"] = earnings.isoformat() if earnings else ""
-        expiry, why = choose_expiry(expiries, today, earnings, op_cfg["target_dte"],
+        ranked, why = rank_expiries(expiries, today, earnings, op_cfg["target_dte"],
                                     op_cfg["min_dte"], op_cfg["max_dte"])
-        if expiry is None:
+        if not ranked:
             row["reason"] = why
             return row
-        calls, puts = md.option_chain(tk, expiry)
-        quote, why = atm_quote(calls, puts, spot, expiry, now, r, q, allow_last_price)
+        quote = None
+        for expiry in ranked[:3]:  # best expiry first; fall back if its quotes are too thin
+            calls, puts = md.option_chain(tk, expiry)
+            cand, why = atm_quote(calls, puts, spot, expiry, now, r, q, allow_last_price)
+            if cand is None:
+                continue
+            if (not allow_last_price and cand.rel_spread == cand.rel_spread
+                    and cand.rel_spread > op_cfg["max_rel_spread"]):
+                why = "bid-ask too wide"
+                continue
+            if not cand.open_interest >= op_cfg["min_open_interest"]:
+                why = "open interest too low"
+                continue
+            quote = cand
+            break
         if quote is None:
             row["reason"] = why
-            return row
-        if not allow_last_price and quote.rel_spread == quote.rel_spread and quote.rel_spread > op_cfg["max_rel_spread"]:
-            row["reason"] = "bid-ask too wide"
-            return row
-        if quote.open_interest < op_cfg["min_open_interest"]:
-            row["reason"] = "open interest too low"
             return row
 
         windows = tuple(fc_cfg["windows"])

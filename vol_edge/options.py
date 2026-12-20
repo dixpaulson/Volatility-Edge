@@ -13,22 +13,43 @@ from .pricing import bs_delta, implied_vol
 ET = ZoneInfo("America/New_York")
 
 
-def choose_expiry(expiries, today: dt.date, earnings: dt.date | None,
-                  target_dte: int, min_dte: int, max_dte: int) -> tuple[dt.date | None, str]:
-    """Pick the expiry closest to `target_dte` inside [min_dte, max_dte] that ends before earnings.
+MONTHLY_PREFERENCE_DAYS = 14
 
-    Returns (expiry, "") or (None, reason).
+
+def is_monthly(e: dt.date) -> bool:
+    """Standard monthly expiry: third Friday (or the Thursday before it when Friday is a holiday)."""
+    return (e.weekday() == 4 and 15 <= e.day <= 21) or (e.weekday() == 3 and 14 <= e.day <= 20)
+
+
+def rank_expiries(expiries, today: dt.date, earnings: dt.date | None,
+                  target_dte: int, min_dte: int, max_dte: int) -> tuple[list[dt.date], str]:
+    """Expiries inside [min_dte, max_dte] that end before earnings, best first.
+
+    Monthly expiries within MONTHLY_PREFERENCE_DAYS of the target come first (they carry most
+    of the open interest); everything else follows, ordered by closeness to `target_dte`.
+    Returns (ranked list, "") or ([], reason).
     """
     cands = [e for e in expiries if min_dte <= (e - today).days <= max_dte]
     if not cands:
-        return None, "no expiry in DTE window"
+        return [], "no expiry in DTE window"
     if earnings is not None and earnings >= today:
         before = [e for e in cands if e < earnings]
         if not before:
-            return None, "earnings inside every candidate expiry"
+            return [], "earnings inside every candidate expiry"
         cands = before
-    best = min(cands, key=lambda e: (abs((e - today).days - target_dte), e))
-    return best, ""
+    def key(e):
+        gap = abs((e - today).days - target_dte)
+        return (not (is_monthly(e) and gap <= MONTHLY_PREFERENCE_DAYS), gap, e)
+
+    ranked = sorted(cands, key=key)
+    return ranked, ""
+
+
+def choose_expiry(expiries, today: dt.date, earnings: dt.date | None,
+                  target_dte: int, min_dte: int, max_dte: int) -> tuple[dt.date | None, str]:
+    """The best expiry from rank_expiries. Returns (expiry, "") or (None, reason)."""
+    ranked, why = rank_expiries(expiries, today, earnings, target_dte, min_dte, max_dte)
+    return (ranked[0], "") if ranked else (None, why)
 
 
 def years_to_expiry(expiry: dt.date, now: dt.datetime) -> float:

@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from vol_edge.options import ET, atm_quote, choose_expiry
+from vol_edge.options import ET, atm_quote, choose_expiry, is_monthly, rank_expiries
 from vol_edge.pricing import bs_price, implied_vol
 from vol_edge.scorecard import load_logbook, score, summarise, upsert
 from vol_edge.volatility import (auto_weights, forecast_volatility, nearest_rank, pine_round,
@@ -89,12 +89,22 @@ def test_not_enough_history():
 def test_choose_expiry_avoids_earnings():
     today = dt.date(2026, 12, 21)
     exps = [today + dt.timedelta(days=d) for d in (4, 18, 25, 32, 39, 46, 60, 90)]
+    # +25 days is Fri 15 Jan 2027, the monthly expiry: preferred over the closer-to-35 weekly
     best, _ = choose_expiry(exps, today, None, 35, 21, 60)
-    assert (best - today).days == 32
+    assert best == dt.date(2027, 1, 15) and is_monthly(best)
+    ranked, _ = rank_expiries(exps, today, None, 35, 21, 60)
+    assert [(e - today).days for e in ranked] == [25, 32, 39, 46, 60]
+    # earnings on day 30 leaves only day 25; on day 22 it removes every candidate
     best, _ = choose_expiry(exps, today, today + dt.timedelta(days=30), 35, 21, 60)
     assert (best - today).days == 25
     best, why = choose_expiry(exps, today, today + dt.timedelta(days=22), 35, 21, 60)
     assert best is None and "earnings" in why
+    # no monthly in the window: fall back to the closest weekly
+    weeklies = [today + dt.timedelta(days=d) for d in (32, 39, 46)]
+    best, _ = choose_expiry(weeklies, today, None, 35, 21, 60)
+    assert (best - today).days == 32
+    assert is_monthly(dt.date(2027, 3, 19)) and is_monthly(dt.date(2026, 4, 2)) is False
+    assert is_monthly(dt.date(2027, 3, 25)) is False
 
 
 def _chain(S, sigma, expiry, now, r=0.04, q=0.0, spread=0.02):

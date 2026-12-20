@@ -15,7 +15,7 @@ The forecast uses the same maths as the **Vol Edge Dashboard** TradingView indic
 1. **Universe**: every US-listed stock and ADR with a market cap ≥ US$50B, pulled from TradingView's screener (cached to `data/universe.csv` in case the screener is unreachable).
 2. **Price history**: 2 years of daily closes from Yahoo Finance.
 3. **Forecast**: realised volatility over 10, 20, 60 and 250 days, weighted by the option's life and pulled 25% toward the stock's normal level (the median of its 20-day volatility over the past year). It is computed twice, once with jump days capped at 3× a normal day as a robustness check.
-4. **Expiry**: the one closest to 35 days (within 21–60) that **ends before the next earnings date**.
+4. **Expiry**: within 21–60 days and **ending before the next earnings date**. The standard monthly expiry (third Friday) is preferred when it's within two weeks of 35 days, because that's where most of the open interest sits. Otherwise the expiry closest to 35 days is used. If the first choice's quotes fail the liquidity filters, the next one is tried.
 5. **Implied volatility**: solved from the bid/ask mid of the at-the-money call and put with Black-Scholes, interpolated to the forward price. Yahoo's own IV field is kept only for reference.
 6. **Filters**: skip if the at-the-money bid–ask spread is wider than 10% or open interest is under 100.
 7. **Outputs** (committed to the repo):
