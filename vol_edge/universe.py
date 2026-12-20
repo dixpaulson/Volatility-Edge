@@ -46,6 +46,8 @@ def fetch_universe(min_market_cap: float, types: list[str], exchanges: list[str]
     rows = []
     for item in data:
         name, desc, cap, exch, typ = item["d"]
+        if "/" in name:  # preferred shares and other share-class oddities
+            continue
         rows.append({"tv_symbol": item["s"], "ticker": name, "yahoo": to_yahoo(name),
                      "name": desc, "market_cap": cap, "exchange": exch, "type": typ})
     df = pd.DataFrame(rows)
