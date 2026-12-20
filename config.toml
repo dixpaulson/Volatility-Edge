@@ -1,0 +1,30 @@
+# Volatility Edge settings. Edit and commit; the next run picks them up.
+
+[universe]
+min_market_cap = 50_000_000_000          # US$50B and up
+types = ["stock", "dr"]                  # common stock + depositary receipts (ADRs like TSM, ASML)
+exchanges = ["NASDAQ", "NYSE", "AMEX"]
+
+[data]
+history_period = "2y"                    # enough for the 250-day window plus a year of "normal range"
+workers = 4                              # parallel option-chain requests (raise carefully: Yahoo rate-limits)
+
+[forecast]                               # same maths as the Vol Edge Dashboard indicator
+windows = [10, 20, 60, 250]
+trading_days = 252
+normal_lookback = 252
+pull_toward_normal = 0.25                # 0 = windows only, 1 = assume volatility returns to its median
+jump_cap = 3.0                           # for the "edge if jumps capped" robustness check
+
+[options]
+target_dte = 35                          # pick the expiry closest to this many calendar days...
+min_dte = 21                             # ...within this window...
+max_dte = 60                             # ...that ends before the next earnings date
+max_rel_spread = 0.10                    # skip if (ask - bid) / mid is wider than 10% at the money
+min_open_interest = 100                  # call + put open interest at the nearest strike
+risk_free_fallback = 0.04                # used only if the 13-week T-bill yield can't be fetched
+
+[signal]
+min_edge = 3.0                           # vol points between forecast and IV before calling it cheap/expensive
+top_n = 15                               # rows per list in the report
+alert_n = 5                              # names per list in the phone alert

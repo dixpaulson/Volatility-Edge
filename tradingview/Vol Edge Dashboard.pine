@@ -1,0 +1,186 @@
+//@version=6
+// Vol Edge Dashboard: realised vs implied volatility, Natenberg-style.
+// Measures realised volatility over several windows, builds a weighted
+// forecast that leans on the window closest to the option's life and pulls
+// toward the stock's normal level, then compares it with the implied
+// volatility you type in from your broker's option chain.
+// Built for daily (1D) charts.
+indicator("Vol Edge Dashboard", shorttitle = "Vol Edge", overlay = false, precision = 1, max_lines_count = 5, max_labels_count = 5)
+
+// ───────────────────────── Inputs ─────────────────────────
+const string G_HV  = "Realised volatility"
+const string G_FC  = "Forecast"
+const string G_IV  = "Implied volatility (from your option chain)"
+const string G_VIS = "Display"
+
+int   len1    = input.int(10,  "Short window",  minval = 2, group = G_HV, inline = "w1")
+int   len2    = input.int(20,  "Medium window", minval = 2, group = G_HV, inline = "w1")
+int   len3    = input.int(60,  "Long window",   minval = 2, group = G_HV, inline = "w2")
+int   len4    = input.int(250, "1-year window", minval = 2, group = G_HV, inline = "w2")
+float tdays   = input.float(252, "Trading days per year", minval = 200, maxval = 366, group = G_HV, tooltip = "Use 252 for stocks so the numbers are on the same basis as option IV.")
+int   coneLen = input.int(252, "Normal-range lookback (bars)", minval = 50, maxval = 1000, group = G_HV, tooltip = "The 'normal range' is the middle half (25th–75th percentile) of the medium-window volatility over this many bars.")
+bool  capOn   = input.bool(false, "Cap jump days at", group = G_HV, inline = "cap", tooltip = "Limits any single day's move to N × a normal day (robust estimate over the lookback). Turn it on to see how much a few huge days drive the numbers.")
+float capK    = input.float(3.0, "× a normal day", minval = 1.0, step = 0.5, group = G_HV, inline = "cap")
+
+string wMode  = input.string("Auto (by days to expiry)", "Weighting", options = ["Auto (by days to expiry)", "Manual"], group = G_FC)
+int   dte     = input.int(30, "Option's days to expiry (calendar)", minval = 1, group = G_FC, tooltip = "Auto weighting leans on the window closest to the option's life (Natenberg, ch. 14).")
+float mw1     = input.float(25, "Manual weights (%): short", minval = 0, group = G_FC, inline = "m1")
+float mw2     = input.float(25, "medium", minval = 0, group = G_FC, inline = "m1")
+float mw3     = input.float(25, "long", minval = 0, group = G_FC, inline = "m1")
+float mw4     = input.float(25, "1-year", minval = 0, group = G_FC, inline = "m1")
+float pullPct = input.float(25, "Pull toward normal (%)", minval = 0, maxval = 100, group = G_FC, tooltip = "Volatility mean-reverts. 0 = weighted windows only; 100 = assume volatility returns to its normal (median) level. Use more pull for longer-dated options.")
+
+float iv      = input.float(0.0, "Implied volatility (%)", minval = 0, step = 0.1, group = G_IV, tooltip = "Copy the IV for your expiry from the option chain, e.g. 48.2. Leave at 0 to hide the comparison.")
+float minEdge = input.float(3.0, "Minimum edge (vol points)", minval = 0, step = 0.5, group = G_IV, tooltip = "Gaps smaller than this count as 'no edge': your margin for error.")
+
+bool   showTable = input.bool(true, "Show table", group = G_VIS)
+string tPos      = input.string("Top right", "Table position", options = ["Top right", "Top left", "Bottom right", "Bottom left"], group = G_VIS)
+
+// ─────────────────────── Realised volatility ───────────────────────
+float ppy = timeframe.isdaily ? tdays / timeframe.multiplier : timeframe.isweekly ? 52.0 / timeframe.multiplier : timeframe.ismonthly ? 12.0 / timeframe.multiplier : na
+float ann = math.sqrt(ppy)
+
+float ret      = math.log(close / close[1])
+float robustSd = ta.median(math.abs(ret), coneLen) * 1.4826   // robust "normal day" size
+float retUsed  = capOn and not na(robustSd) ? math.max(math.min(ret, capK * robustSd), -capK * robustSd) : ret
+
+hv(int len) =>
+    ta.stdev(retUsed, len, false) * ann * 100
+
+float hv1 = hv(len1)
+float hv2 = hv(len2)
+float hv3 = hv(len3)
+float hv4 = hv(len4)
+max_bars_back(hv2, 1000)
+
+// Normal range = middle half of the medium-window volatility over the lookback
+float coneLo  = ta.percentile_nearest_rank(hv2, coneLen, 25)
+float coneMid = ta.percentile_nearest_rank(hv2, coneLen, 50)
+float coneHi  = ta.percentile_nearest_rank(hv2, coneLen, 75)
+
+// ───────────────────────── Forecast ─────────────────────────
+autoWeights(int td) =>
+    float a = 5.0
+    float b = 15.0
+    float c = 30.0
+    float d = 50.0
+    if td <= 10
+        a := 50.0
+        b := 30.0
+        c := 15.0
+        d := 5.0
+    else if td <= 30
+        a := 25.0
+        b := 40.0
+        c := 25.0
+        d := 10.0
+    else if td <= 90
+        a := 10.0
+        b := 25.0
+        c := 40.0
+        d := 25.0
+    [a, b, c, d]
+
+int tdte = math.max(1, int(math.round(dte * tdays / 365.0)))
+[aw1, aw2, aw3, aw4] = autoWeights(tdte)
+bool  isAuto = wMode == "Auto (by days to expiry)"
+float w1 = isAuto ? aw1 : mw1
+float w2 = isAuto ? aw2 : mw2
+float w3 = isAuto ? aw3 : mw3
+float w4 = isAuto ? aw4 : mw4
+float wSum = w1 + w2 + w3 + w4
+
+float weighted = wSum > 0 ? (w1 * hv1 + w2 * hv2 + w3 * hv3 + w4 * hv4) / wSum : na
+float pull     = pullPct / 100.0
+float forecast = pull > 0 ? weighted * (1 - pull) + coneMid * pull : weighted
+
+// ─────────────────────── Compare with IV ───────────────────────
+bool  hasIv = iv > 0
+float edge  = hasIv ? forecast - iv : na
+// 0 = no IV entered, 1 = cheap, -1 = expensive, 2 = no edge
+int state = not hasIv or na(edge) ? 0 : edge >= minEdge ? 1 : edge <= -minEdge ? -1 : 2
+
+// ───────────────────────── Plots ─────────────────────────
+color cHV1 = #F59E0B
+color cHV2 = #3B82F6
+color cHV3 = #8B5CF6
+color cHV4 = #94A3B8
+color cFC  = #10B981
+color cIV  = #EF4444
+
+pLo = plot(coneLo, "Normal range low", color = color.new(cHV4, 75))
+pHi = plot(coneHi, "Normal range high", color = color.new(cHV4, 75))
+fill(pLo, pHi, color = color.new(cHV4, 85), title = "Normal range")
+plot(coneMid, "Normal (median)", color = color.new(cHV4, 30), linewidth = 1, style = plot.style_circles)
+plot(hv1, "HV short", color = cHV1, linewidth = 1)
+plot(hv2, "HV medium", color = cHV2, linewidth = 2)
+plot(hv3, "HV long", color = cHV3, linewidth = 1)
+plot(hv4, "HV 1-year", color = cHV4, linewidth = 1)
+plot(forecast, "Forecast", color = cFC, linewidth = 3)
+
+var line  ivLine  = na
+var label ivLabel = na
+if barstate.islast and hasIv
+    line.delete(ivLine)
+    label.delete(ivLabel)
+    ivLine  := line.new(bar_index - 60, iv, bar_index + 5, iv, color = cIV, width = 2, style = line.style_dashed)
+    ivLabel := label.new(bar_index + 5, iv, "IV " + str.tostring(iv, "#.0") + "%", style = label.style_label_left, color = cIV, textcolor = color.white, size = size.small)
+
+// ───────────────────────── Table ─────────────────────────
+string pos = switch tPos
+    "Top left"     => position.top_left
+    "Bottom right" => position.bottom_right
+    "Bottom left"  => position.bottom_left
+    => position.top_right
+
+var table t = table.new(pos, 2, 16, bgcolor = color.new(#0F172A, 5), border_color = #334155, border_width = 1, frame_color = #334155, frame_width = 1)
+
+fmt(float x) =>
+    na(x) ? "—" : str.tostring(x, "#.0") + "%"
+
+row(int r, string k, string v, color vc, color bg) =>
+    table.cell(t, 0, r, k, text_color = #CBD5E1, text_halign = text.align_left, text_size = size.small, bgcolor = bg)
+    table.cell(t, 1, r, v, text_color = vc, text_halign = text.align_right, text_size = size.small, bgcolor = bg)
+
+if barstate.islast and showTable
+    color noBg = color.new(#0F172A, 100)
+
+    // Where today's IV sits within the past year's medium-window volatility
+    float ivPct = na
+    if hasIv
+        int below = 0
+        int n = 0
+        for i = 0 to coneLen - 1
+            float h = hv2[i]
+            if not na(h)
+                n += 1
+                if h < iv
+                    below += 1
+        ivPct := n > 0 ? 100.0 * below / n : na
+
+    float sqd   = math.sqrt(tdays)
+    float ivDay = hasIv ? iv / sqd : na
+    float fcDay = forecast / sqd
+
+    string verdict = state == 1 ? "CHEAP → buy & hedge side" : state == -1 ? "EXPENSIVE → selling side" : state == 2 ? "NO EDGE → stand aside" : "Type IV in settings"
+    color  vBg     = state == 1 ? #065F46 : state == -1 ? #7F1D1D : #334155
+
+    row(0, "Vol Edge · " + syminfo.ticker, timeframe.isdaily ? "1D" : "Use a 1D chart", timeframe.isdaily ? #94A3B8 : #F59E0B, color.new(#1E293B, 0))
+    row(1, "HV " + str.tostring(len1), fmt(hv1), cHV1, noBg)
+    row(2, "HV " + str.tostring(len2), fmt(hv2), cHV2, noBg)
+    row(3, "HV " + str.tostring(len3), fmt(hv3), cHV3, noBg)
+    row(4, "HV " + str.tostring(len4), fmt(hv4), cHV4, noBg)
+    row(5, "Normal range (HV " + str.tostring(len2) + ")", str.tostring(coneLo, "#") + "–" + str.tostring(coneHi, "#") + "%, median " + str.tostring(coneMid, "#") + "%", #CBD5E1, noBg)
+    row(6, "Weights " + (isAuto ? "(auto, " + str.tostring(dte) + "d)" : "(manual)"), str.tostring(w1, "#") + "/" + str.tostring(w2, "#") + "/" + str.tostring(w3, "#") + "/" + str.tostring(w4, "#") + " · pull " + str.tostring(pullPct, "#") + "%", #CBD5E1, noBg)
+    row(7, "Forecast", fmt(forecast), cFC, noBg)
+    row(8, "Implied volatility", hasIv ? fmt(iv) : "—", cIV, noBg)
+    row(9, "IV vs past year", na(ivPct) ? "—" : "above " + str.tostring(ivPct, "#") + "% of days", #CBD5E1, noBg)
+    row(10, "Edge (forecast − IV)", na(edge) ? "—" : (edge >= 0 ? "+" : "") + str.tostring(edge, "#.0") + " pts", state == 1 ? cFC : state == -1 ? cIV : #CBD5E1, noBg)
+    row(11, "Verdict", verdict, color.white, vBg)
+    row(12, "Typical day priced by IV", na(ivDay) ? "—" : "±" + str.tostring(ivDay, "#.0") + "% ≈ $" + str.tostring(close * ivDay / 100, "#.00"), #CBD5E1, noBg)
+    row(13, "Typical day per forecast", na(fcDay) ? "—" : "±" + str.tostring(fcDay, "#.0") + "% ≈ $" + str.tostring(close * fcDay / 100, "#.00"), #CBD5E1, noBg)
+    row(14, "Jump days", capOn ? "capped at " + str.tostring(capK, "#.0") + "× a normal day" : "not capped", capOn ? #F59E0B : #64748B, noBg)
+
+// ───────────────────────── Alerts ─────────────────────────
+alertcondition(state == 1 and state[1] != 1, "Options turned cheap", "Vol Edge: forecast is above the IV you entered by at least the minimum edge ({{ticker}})")
+alertcondition(state == -1 and state[1] != -1, "Options turned expensive", "Vol Edge: forecast is below the IV you entered by at least the minimum edge ({{ticker}})")
