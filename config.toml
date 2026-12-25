@@ -28,3 +28,9 @@ risk_free_fallback = 0.04                # used only if the 13-week T-bill yield
 min_edge = 3.0                           # vol points between forecast and IV before calling it cheap/expensive
 top_n = 15                               # rows per list in the report
 alert_n = 5                              # names per list in the phone alert
+
+[dashboard]                              # the website built by .github/workflows/dashboard.yml
+years = 25                               # price history used for the "what happened next" checks
+chart_years = 15                         # price history shown on the stock pages
+recent_sessions = 20                     # how far back a 2,500-day line crossing is remembered
+reddit = true                            # mentions from apewisdom.io

@@ -1,0 +1,68 @@
+name: Dashboard
+
+on:
+  schedule:
+    # 22:10 UTC on weekdays = 5:10 pm ET in winter, 6:10 pm ET in summer: after the close and after the daily screen.
+    - cron: "10 22 * * 1-5"
+  workflow_dispatch:
+  push:
+    branches: [main, dashboard]
+    paths: ["dashboard/**", "site/**", "tests/test_dashboard.py", "tests/*.js", ".github/workflows/dashboard.yml"]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: dashboard-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Test the calculations
+        run: |
+          python -m pytest -q tests/test_dashboard.py
+          node tests/model_test.js
+
+      - name: Bring back saved answers
+        uses: actions/cache@v4
+        with:
+          path: cache
+          key: dashboard-${{ github.run_id }}
+          restore-keys: dashboard-
+
+      - name: Build the data
+        run: python -m dashboard.build --out site/data
+
+      - name: Check the data before publishing
+        run: node tests/check_site.js site/data
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  publish:
+    # Only main is published. If a check above fails, the previous version of the site stays up.
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
