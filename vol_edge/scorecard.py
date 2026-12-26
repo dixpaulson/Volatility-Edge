@@ -15,7 +15,7 @@ import pandas as pd
 from .volatility import realised_vol_between
 
 LOG_COLUMNS = ["data_date", "ticker", "expiry", "dte", "spot", "iv", "forecast", "forecast_capped",
-               "edge", "edge_capped", "signal", "robust", "realised", "realised_days", "scored_on"]
+               "corrected", "edge", "edge_capped", "signal", "robust", "realised", "realised_days", "scored_on"]
 
 
 def load_logbook(path: Path) -> pd.DataFrame:
@@ -75,6 +75,11 @@ def summarise(log: pd.DataFrame) -> dict:
     out["forecast_mae"] = fe.mean()
     out["iv_mae"] = ie.mean()
     out["forecast_closer_pct"] = 100.0 * (fe < ie).mean()
+    c = pd.to_numeric(s["corrected"], errors="coerce")
+    if c.notna().any():
+        ce, k = (c - s["realised"]).abs(), c.notna()
+        out["corrected_mae"] = ce[k].mean()
+        out["corrected_closer_pct"] = 100.0 * (ce[k] < ie[k]).mean()
     cheap = s[s["signal"] == "cheap"]
     rich = s[s["signal"] == "expensive"]
     if len(cheap):

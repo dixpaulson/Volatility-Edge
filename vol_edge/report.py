@@ -23,16 +23,16 @@ def _signed(x):
 def _table(df: pd.DataFrame) -> str:
     if df.empty:
         return "_None today._\n"
-    head = ("| Ticker | Price | Expiry (days) | IV | Forecast | Edge | Edge if jumps capped | "
+    head = ("| Ticker | Price | Expiry (days) | IV | Forecast | Corrected forecast | Edge | Edge if jumps capped | "
             "IV vs past year | ATM put | Capital per contract* |\n"
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
     lines = []
     for _, r in df.iterrows():
         robust = " ✓" if r.get("robust") else ""
         stale = " (stale)" if r.get("stale") else ""
         lines.append(
             f"| **{r['ticker']}** | {_f(r['spot'], '{:.2f}')} | {r['expiry']} ({int(r['dte'])}) | "
-            f"{_f(r['iv'])}%{stale} | {_f(r['forecast'])}% | **{_signed(r['edge'])}** | "
+            f"{_f(r['iv'])}%{stale} | {_f(r['forecast'])}% | {_f(r.get('corrected_iv'))}% | **{_signed(r['edge'])}** | "
             f"{_signed(r['edge_capped'])}{robust} | above {_f(r['iv_pctile'], '{:.0f}')}% of days | "
             f"{_f(r['put_mid'], '{:.2f}')} | ${_f(r['capital'], '{:,.0f}')} |")
     return head + "\n".join(lines) + "\n"
@@ -59,6 +59,9 @@ def build_markdown(res: pd.DataFrame, meta: dict, summary: dict, cfg: dict) -> s
            "✓ = the edge survives when jump days are capped at "
            f"{cfg['forecast']['jump_cap']:g}× a normal day (less likely to be driven by one or two freak days).",
            "",
+           "Corrected forecast = the forecast without its habit of running high for volatile stocks, adjusted for the "
+           "trading days left. Compare it with the IV.",
+           "",
            "*Capital per contract = one at-the-money put + enough shares to hedge it "
            "(the version you can run in a TFSA or at Wealthsimple, where shorting stock isn't available).",
            "",
@@ -80,6 +83,9 @@ def scorecard_text(s: dict) -> str:
     lines = [f"- Scored forecasts: **{s['scored']}** (of {s['logged']} logged)",
              f"- Average miss: your forecast **{_f(s['forecast_mae'])} pts** vs the IV **{_f(s['iv_mae'])} pts**",
              f"- Your forecast was closer than the IV **{_f(s['forecast_closer_pct'], '{:.0f}')}%** of the time"]
+    if s.get("corrected_mae") is not None:
+        lines.append(f"- Corrected forecast: average miss **{_f(s['corrected_mae'])} pts**, closer than the IV "
+                     f"**{_f(s['corrected_closer_pct'], '{:.0f}')}%** of the time")
     if s.get("cheap_n"):
         lines.append(f"- \"Cheap\" calls: {s['cheap_n']}, realised vol beat IV **{_f(s['cheap_hit_pct'], '{:.0f}')}%** "
                      f"of the time (average gap {_signed(s['cheap_avg_gap'])} pts)")

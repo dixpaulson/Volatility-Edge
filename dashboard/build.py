@@ -21,6 +21,8 @@ import numpy as np
 import pandas as pd
 
 from dashboard import fetch, sentiment, trend, value
+from vol_edge.session import sessions_between
+from vol_edge.volatility import corrected_forecast
 
 ROOT = Path(__file__).resolve().parent.parent
 PER_FILE = 8
@@ -76,10 +78,33 @@ def options_readings(folder: Path, today: dt.date, max_days: int = 10) -> dict[s
                     return v if math.isfinite(v) else None
                 except (KeyError, TypeError, ValueError):
                     return None
-            out[r["ticker"]] = {"iv": num("iv"), "fc": num("forecast"), "edge": num("edge"), "edgec": num("edge_capped"),
+            fc, cap, iv, half = num("forecast"), num("forecast_capped"), num("iv"), (num("rel_spread") or 0) / 2
+            fcc, buy, sell = num("corrected_iv"), num("iv_buy"), num("iv_sell")
+            if fcc is None and fc:  # screens from before 28 December 2026 did not save it
+                fcc = corrected_forecast(fc, cap or fc) * math.sqrt(
+                    sessions_between(day, dt.date.fromisoformat(r["expiry"])) / 252 / (num("dte") / 365))
+            out[r["ticker"]] = {"fcc": fcc, "buy": buy or iv * (1 + half), "sell": sell or iv * (1 - half),
+                                "oi": num("open_interest"), "spread": num("rel_spread"), "hv10": num("hv_short"),
+                                "fcap": cap, "live": bool(r.get("quoted_at")), "iv": num("iv"), "fc": num("forecast"), "edge": num("edge"), "edgec": num("edge_capped"),
                                 "sig": r.get("signal"), "robust": r.get("robust") == "True", "exp": r.get("expiry"),
                                 "dte": num("dte"), "ivp": num("iv_pctile"), "date": day.isoformat()}
     return out
+
+
+def left_the_list(members: Path, tickers: list[str], today: dt.date, days: int = 400) -> list[str]:
+    """Stocks that were on the list in the last `days` days but are not now. Their prices keep the Shortlist's
+    record honest: leaving out companies that shrank or were bought would flatter it."""
+    if not members.exists():
+        return []
+    now, oldest = set(tickers), (today - dt.timedelta(days)).isoformat()
+    return [r["t"] for r in csv.DictReader(members.open()) if r["t"] not in now and r["latest"] >= oldest]
+
+
+def on_calendar(close: pd.Series, cal: pd.DatetimeIndex) -> dict:
+    """Closes as the site stores them: s = position of the first one on the calendar, c = the closes from there."""
+    s = close.reindex(cal)
+    k = cal.get_loc(s.first_valid_index())
+    return {"s": int(k), "c": [float(f"{x:.5g}") if x < 1e4 else round(x) for x in s.iloc[k:].ffill()]}
 
 
 def main(argv=None) -> int:
@@ -183,12 +208,13 @@ def main(argv=None) -> int:
     for i in range(0, len(order), PER_FILE):
         part = {}
         for t in order[i:i + PER_FILE]:
-            s = closes[t].reindex(cal)
-            first = s.first_valid_index()
-            k = cal.get_loc(first)
-            s = s.iloc[k:].ffill()
-            part[t] = {"s": int(k), "c": [float(f"{x:.5g}") if x < 1e4 else round(x) for x in s], **detail[t]}
+            part[t] = {**on_calendar(closes[t], cal), **detail[t]}
         (out / "px" / f"{i // PER_FILE:02d}.json").write_text(json.dumps(clean(part), separators=(",", ":")))
+    gone = left_the_list(ROOT / "data" / "members.csv", tickers, today)
+    old = fetch.download_prices(gone, 2, log, tries=1) if gone else {}
+    extra = {t: on_calendar(df["Close"], cal) for t, df in old.items() if df["Close"].reindex(cal).notna().any()}
+    store.root.mkdir(parents=True, exist_ok=True)
+    (store.root / "extra_px.json").write_text(json.dumps(clean(extra), separators=(",", ":")))
     size = sum(p.stat().st_size for p in out.rglob("*.json")) / 1e6
     log(f"wrote {len(rows)} stocks, {size:.1f} MB, prices to {meta['asof']}")
     return 0

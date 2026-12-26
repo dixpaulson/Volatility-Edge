@@ -160,3 +160,6 @@ def test_logbook_upsert_and_score(tmp_path):
     assert n == 30
     s = summarise(scored)
     assert s["scored"] == 1 and s["cheap_n"] == 1
+    assert "corrected_mae" not in s  # logged before the corrected forecast existed
+    s = summarise(scored.assign(corrected=vol + 1))
+    assert s["corrected_mae"] == pytest.approx(1, abs=.01) and s["corrected_closer_pct"] == (100 if abs(20 - vol) > 1 else 0)
