@@ -91,7 +91,7 @@ Each run then sends the top names on both lists; tapping the alert opens the rep
 
 ## Running it
 
-- **Automatically**: weekdays at 19:45 UTC (2:45 pm ET in winter, 3:45 pm ET in summer). Holidays are skipped.
+- **Automatically**: once each trading day, between 11 am ET and 15 minutes before the close, while option quotes are live. GitHub starts scheduled jobs hours late, so the workflow asks for a start every half hour from early morning; the first one inside that window runs the screen and the rest stop within seconds. Holidays are skipped.
 - **Manually**: Actions → *Daily screen* → *Run workflow*. Tick **force** to run outside market hours. Forced runs use last-trade prices where bids and asks are empty, are marked *stale*, and are never added to the logbook.
 - **Locally**: `pip install -r requirements.txt`, then `python run_screen.py` (add `--force` and/or `--limit 20`).
 - **Tests**: `python -m pytest -q`

@@ -23,4 +23,9 @@ assert.equal(rows[2].flag, "peak"); assert.ok(rows[2].pts.fpe <= 50 && rows[2].p
 assert.equal(M.colour(M.points({ ...base, fcfy: 0.06 }, "fcfy", ctx)), "good"); assert.equal(M.colour(M.points({ ...base, nde: 5 }, "nde", ctx)), "bad");
 assert.equal(M.points({ ...base, sector: "Utilities", nde: 5 }, "nde", ctx) > 34, true);
 for (const r of rows) for (const k of ["lt", "trend", "moodp", "score"]) if (r[k] !== null) assert.ok(r[k] >= 0 && r[k] <= 100);
+// the levels quoted on the Method page are where the colour really changes
+for (const k of ["fcfy", "nde", "floor", "shr", "rev90"]) {
+  const t = M.M[k].rule({ sector: "Technology" }, ctx), [g, b] = M.edges(t), e = (t[1] - t[0]) * 1e-6, at = v => M.colour(M.points(k === "floor" ? { ...base, floor: 100 / (1 + v) } : { ...base, [k]: v }, k, ctx));
+  assert.deepEqual([at(g + e), at(g - e), at(b + e), at(b - e)], ["good", "mid", "mid", "bad"], k);
+}
 console.log("model tests passed");

@@ -324,6 +324,8 @@ def short_reading(quote: dict) -> dict:
     chg = now_ / prev - 1 if now_ and prev else None
     if pct is None:
         return {"score": None, "pct": None, "days": k.get("shortRatio"), "chg": chg, "asof": k.get("dateShortInterest")}
+    if pct < .001:  # Yahoo shows a few thousand shares short for some of the largest companies: a gap in its data
+        return {"score": None, "pct": None, "days": None, "chg": None, "asof": None}
     level = clip((pct - .025) / .06)
     move = clip((chg or 0) / .35)
     return {"score": round(-100 * (.7 * level + .3 * move)), "pct": round(pct, 4), "days": k.get("shortRatio"),

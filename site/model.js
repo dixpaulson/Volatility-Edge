@@ -105,6 +105,8 @@ const Model = (() => {
     // a low P/E on unusually high earnings is not cheapness, so it can never be green
     return (r.flag === "peak" || r.flag === "new") && RESTS_ON_EPS.has(k) ? Math.min(p, 50) : p;
   }
+  /* where a [bad, good] rule turns green and red on screen */
+  const edges = ([bad, good]) => [bad + .66 * (good - bad), bad + .34 * (good - bad)];
   const colour = p => p === null ? "na" : p >= 66 ? "good" : p >= 34 ? "mid" : "bad";
 
   function trendScore(r) {
@@ -152,6 +154,6 @@ const Model = (() => {
     }
     return c;
   }
-  return { M, GROUPS, DEFAULTS, has, clip, median, mean, get, points, colour, dcf, discountRate, fairValue, apply, sectorMedians, isBank, isReit };
+  return { M, GROUPS, DEFAULTS, has, clip, median, mean, get, points, edges, colour, dcf, discountRate, fairValue, apply, sectorMedians, isBank, isReit };
 })();
 if (typeof module !== "undefined") module.exports = Model;

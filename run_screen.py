@@ -1,7 +1,7 @@
 """Run the daily Volatility Edge screen.
 
     python run_screen.py            # normal daily run
-    python run_screen.py --force    # run even if the market was closed today (uses last session's data)
+    python run_screen.py --force    # run even if the market is closed (uses last session's quotes; not logged)
     python run_screen.py --limit 20 # quick test on the 20 largest stocks
 """
 from __future__ import annotations
@@ -18,6 +18,7 @@ from vol_edge import market_data as md
 from vol_edge import report, scorecard
 from vol_edge.options import ET
 from vol_edge.screen import run_screen
+from vol_edge.session import is_open
 from vol_edge.universe import load_universe
 
 ROOT = Path(__file__).resolve().parent
@@ -30,13 +31,16 @@ def log(msg: str) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--force", action="store_true", help="run even if there was no session today")
+    ap.add_argument("--force", action="store_true", help="run even if the market is closed")
     ap.add_argument("--limit", type=int, default=0, help="only screen the N largest stocks")
     args = ap.parse_args()
 
     cfg = tomllib.loads((ROOT / "config.toml").read_text())
     now = dt.datetime.now(ET)
     log(f"Volatility Edge screen · {now:%Y-%m-%d %H:%M} ET")
+    if not is_open(now) and not args.force:
+        log("The market is closed, so option quotes are not live. Nothing to do. Use --force to run anyway.")
+        return 0
 
     universe, source = load_universe(cfg["universe"], DATA / "universe.csv", log)
     if args.limit:
@@ -51,11 +55,11 @@ def main() -> int:
     # Was there a session today? Look at the share of stocks with a bar dated today.
     today = now.date()
     dated_today = sum(1 for t, df in history.items() if t != md.RATE_SYMBOL and df.index[-1].date() == today)
-    session_today = dated_today >= 0.5 * max(1, len(history) - 1)
+    session_today = is_open(now) and dated_today >= 0.5 * max(1, len(history) - 1)
     note = ""
     if not session_today:
         if not args.force:
-            log("No trading session today (weekend or holiday). Nothing to do. Use --force to run anyway.")
+            log("No trading session today (holiday). Nothing to do. Use --force to run anyway.")
             return 0
         note = ("Forced run outside market hours: option quotes may be stale, and last-trade prices are used "
                 "where bid/ask are missing (marked 'stale'). These results are not added to the logbook.")
