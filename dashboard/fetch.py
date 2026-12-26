@@ -217,11 +217,11 @@ def refresh(store: Store, kind: str, tickers: list[str], max_age_hours, workers:
     return failed
 
 
-def download_prices(tickers: list[str], years: int, log=print) -> dict[str, pd.DataFrame]:
+def download_prices(tickers: list[str], years: int, log=print, tries: int = 3) -> dict[str, pd.DataFrame]:
     """Daily bars, split-adjusted but not dividend-adjusted, like TradingView's default chart."""
     out: dict[str, pd.DataFrame] = {}
     todo = list(dict.fromkeys(tickers))
-    for attempt in range(3):
+    for attempt in range(tries):
         for i in range(0, len(todo), 40):
             batch = todo[i:i + 40]
             try:
@@ -240,7 +240,7 @@ def download_prices(tickers: list[str], years: int, log=print) -> dict[str, pd.D
                     out[t] = sub
             time.sleep(1.2)
         todo = [t for t in tickers if t not in out]
-        if not todo:
+        if not todo or attempt == tries - 1:
             break
         time.sleep(20 * (attempt + 1))
     log(f"prices: {len(out)} of {len(set(tickers))}" + (f", missing {todo}" if todo else ""))

@@ -115,6 +115,20 @@ def forecast_volatility(
                        weights=w, weighted=weighted, forecast=fc, medium_history=hist)
 
 
+def corrected_forecast(forecast: float, capped: float) -> float:
+    """The forecast with its habit of running high for volatile stocks taken out.
+
+    The windows above include past earnings jumps, but the screen only picks options that expire before the next
+    report, and volatile spells fade. So the forecast has averaged 52% where 46% followed (stocks at 35% or more,
+    2008-2026). This starts from the midpoint of the forecast and its jump-capped version and pulls it slightly
+    toward 27%, the point where nothing changes. Tested on years left out of the fit, it averaged 45% for the same
+    cases and was the closer of the two 66% of the time. research/correct_forecast.py repeats the test.
+
+    In Pine Script: 1.38 * math.pow(forecast * capped, 0.451)
+    """
+    return 1.38 * (forecast * capped) ** 0.451
+
+
 def realised_vol_between(close: pd.Series, start, end, trading_days: float = 252) -> tuple[float, int]:
     """Annualised realised vol (%) of daily log returns after `start` up to and including `end`.
 

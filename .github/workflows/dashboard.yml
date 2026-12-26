@@ -10,7 +10,7 @@ on:
     paths: ["dashboard/**", "site/**", "tests/test_dashboard.py", "tests/*.js", ".github/workflows/dashboard.yml"]
 
 permissions:
-  contents: read
+  contents: write # to save the Shortlist's picks
   pages: write
   id-token: write
 
@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }} # the newest commit, with the latest picks
 
       - uses: actions/setup-python@v5
         with:
@@ -37,6 +39,7 @@ jobs:
         run: |
           python -m pytest -q tests/test_dashboard.py
           node tests/model_test.js
+          node tests/shortlist_test.js
 
       - name: Bring back saved answers
         uses: actions/cache@v4
@@ -50,6 +53,20 @@ jobs:
 
       - name: Check the data before publishing
         run: node tests/check_site.js site/data
+
+      - name: Pick the Shortlist and update its record
+        run: node dashboard/shortlist.js
+
+      - name: Save the picks to the repo
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "volatility-edge-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/picks.csv data/option_picks.csv data/members.csv
+          if git diff --cached --quiet; then echo "No changes to commit"; exit 0; fi
+          git commit -m "Shortlist $(date -u +%Y-%m-%d)"
+          for i in 1 2 3; do git pull --rebase --autostash && git push && exit 0; sleep 10; done
+          exit 1
 
       - uses: actions/upload-pages-artifact@v3
         with:

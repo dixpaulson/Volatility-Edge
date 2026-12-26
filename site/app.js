@@ -9,7 +9,7 @@
     rate: 0, growth: 1, w: { value: 50, trend: 30, mood: 20 }, chart: "crosses", span: {} };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } };
-  let D, R, BY = {}, CTX, shown = 60, lastList = [], backTo = "screener";
+  let D, R, SL = null, ON = new Map(), BY = {}, CTX, shown = 60, lastList = [], backTo = "screener";
   const files = {};
   const recalc = () => { CTX = Model.apply(R, D.meta, { rate: S.rate, growth: S.growth, w: S.w }); };
 
@@ -51,6 +51,9 @@
   }
   const crossWords = r => !r.cross ? (has(r.gap) ? "No cross on record" : "Too new for a 200-day EMA") : `${r.cross.dir > 0 ? "Golden" : "Death"} cross ${r.cross.ago <= 60 ? ago(r.cross.ago) : "on " + iso(r.cross.date)}`;
   const etaWords = r => has(r.eta) ? (r.eta < 1.5 ? "next session" : `about ${Math.round(r.eta)} sessions`) : "–";
+  /* what is left between the corrected forecast and the price of volatility once the bid-ask cost is paid */
+  const volGap = r => { const v = r.vol; return !v || !has(v.fcc) || !has(v.buy) ? null : v.fcc > v.buy ? v.fcc - v.buy : v.fcc < v.sell ? v.fcc - v.sell : 0; };
+  const volSide = r => { const g = volGap(r); return !has(g) ? null : g >= 3 && r.vol.fcc >= 1.1 * r.vol.buy ? 1 : g <= -3 && r.vol.fcc <= .9 * r.vol.sell ? -1 : 0; };
   const VOL = { cheap: ["Cheap", "good"], expensive: ["Expensive", "bad"], none: ["No edge", ""] };
 
   /* ---------- columns ---------- */
@@ -86,6 +89,8 @@
     reddit: { n: "Reddit mentions", t: "Last 24 hours, and the day before", v: r => r.reddit && r.reddit.n, h: r => r.reddit ? `${r.reddit.n}<small>${r.reddit.prev} the day before</small>` : "–" },
     vsig: { n: "Volatility Edge", t: "Volatility Edge forecast against the options' implied volatility", v: r => r.vol && r.vol.edge, h: r => r.vol ? `${VOL[r.vol.sig] ? VOL[r.vol.sig][0] : "–"}<small>${sg(r.vol.edge, 1)} pts</small>` : "–", c: r => r.vol && VOL[r.vol.sig] ? VOL[r.vol.sig][1] : "na" },
     iv: { n: "Implied volatility", v: r => r.vol && r.vol.iv, h: r => r.vol ? r.vol.iv.toFixed(1) + "%" : "–" }, fc: { n: "Forecast", v: r => r.vol && r.vol.fc, h: r => r.vol ? r.vol.fc.toFixed(1) + "%" : "–" },
+    fcc: { n: "Corrected forecast", t: "The forecast without its habit of running high for volatile stocks, for the trading days left", v: r => r.vol && r.vol.fcc, h: r => r.vol && has(r.vol.fcc) ? r.vol.fcc.toFixed(1) + "%" : "–" },
+    gapc: { n: "Gap after costs", t: "Corrected forecast against implied volatility once the bid-ask cost is paid. Plus means options still look cheap, minus still expensive", v: r => volGap(r), h: r => { const g = volGap(r); return !has(g) ? "–" : g === 0 ? "None" : sg(g, 1) + " pts"; }, c: r => { const s = volSide(r); return s === null ? "na" : s > 0 ? "good" : s < 0 ? "bad" : ""; } },
     ivp: { n: "IV vs past year", t: "Share of the past year's days with lower 20-day volatility than today's IV", v: r => r.vol && r.vol.ivp, h: r => r.vol && has(r.vol.ivp) ? Math.round(r.vol.ivp) + "%" : "–" },
     hv: { n: "20-day volatility", v: r => r.hv20, h: r => has(r.hv20) ? r.hv20.toFixed(0) + "%" : "–" },
     exp: { n: "Expiry checked", v: r => r.vol && -r.vol.dte, h: r => r.vol ? `${isoShort(r.vol.exp)}<small>read ${isoShort(r.vol.date)}</small>` : "–" },
@@ -99,7 +104,7 @@
     value: ["Value", ["price", "fv", "up", "fpe", "vsown", "eve", "fcfy", "pb", "epsS", "floor", "dy", "lt"]],
     business: ["Business", ["lt", "rg", "rcagr", "epsg1", "geps", "rev90", "om", "roic", "roe", "fcfm", "nde", "icov", "shr"]],
     mood: ["Mood", ["price", "moodp", "news", "an", "tgt", "chg", "short", "reddit"]],
-    options: ["Options", ["price", "vsig", "iv", "fc", "ivp", "hv", "exp", "earn"]],
+    options: ["Options", ["price", "vsig", "iv", "fc", "fcc", "gapc", "ivp", "hv", "exp", "earn"]],
   };
 
   /* ---------- ready-made screens ---------- */
@@ -108,6 +113,7 @@
   const near = r => has(r.floor) && r.price / r.floor - 1 <= .05;
   const PRE = {
     all: ["All stocks", () => true, "overview", ["mcap", -1]],
+    short: ["On the Shortlist", r => ON.has(r.t), "overview", ["lt", -1]],
     golden: ["Golden cross, 20 sessions", r => r.cross && r.cross.dir > 0 && r.cross.ago <= 20, "trend", ["cross", -1]],
     death: ["Death cross, 20 sessions", r => r.cross && r.cross.dir < 0 && r.cross.ago <= 20, "trend", ["cross", -1]],
     soon: ["On course to cross", r => has(r.eta) && r.eta <= 20, "trend", ["eta", -1]],
@@ -138,7 +144,7 @@
     Momentum: { d1: ["1-day change", P100(r => r.d1), "%"], w1: ["1-week change", P100(r => r.w1), "%"], m1: ["1-month change", P100(r => r.m1), "%"], m3: ["3-month change", P100(r => r.m3), "%"], y1: ["1-year change", P100(r => r.y1), "%"], rs: ["Relative strength", r => r.rs], rsi: ["RSI 14", r => r.rsi], off: ["From 52-week high", P100(r => r.off_hi), "%"] },
     Fundamentals: Object.fromEntries(Object.keys(M).map(k => [k, [M[k].n, M[k].f === "x" ? r => get(r, k) : P100(r => get(r, k)), M[k].f === "x" ? "×" : M[k].f === "pp" ? "pts" : "%"]])),
     Mood: { tone: ["Headline tone", r => r.news.tone], ans: ["Analyst score", r => r.an.score], buy: ["Analysts saying buy", P100(r => r.an.buy_share), "%"], tgt: ["Analyst target upside", P100(r => r.an.upside), "%"], sh: ["Short interest", P100(r => r.short.pct), "%"], rd: ["Reddit mentions", r => r.reddit ? r.reddit.n : null] },
-    "Options and size": { iv: ["Implied volatility", r => r.vol ? r.vol.iv : null, "%"], edge: ["Volatility Edge", r => r.vol ? r.vol.edge : null, "pts"], hv: ["20-day volatility", r => r.hv20, "%"], de: ["Days to earnings", r => daysTo(r.earn)], beta: ["Beta", r => r.beta], mc: ["Market cap", r => r.mcap / 1e9, "$B"] },
+    "Options and size": { iv: ["Implied volatility", r => r.vol ? r.vol.iv : null, "%"], edge: ["Volatility Edge", r => r.vol ? r.vol.edge : null, "pts"], gapc: ["Gap after costs", volGap, "pts"], hv: ["20-day volatility", r => r.hv20, "%"], de: ["Days to earnings", r => daysTo(r.earn)], beta: ["Beta", r => r.beta], mc: ["Market cap", r => r.mcap / 1e9, "$B"] },
   };
   const fieldOf = id => { for (const g in FIELD) if (FIELD[g][id]) return FIELD[g][id]; return null; };
   const filterWords = x => { const d = fieldOf(x.k); return d ? `${d[0]} ${x.op === "min" ? "≥" : "≤"} ${un(x.v, x.v % 1 ? 1 : 0)}${d[2] ? (d[2] === "%" || d[2] === "σ" || d[2] === "×" ? "" : " ") + d[2] : ""}` : x.k; };
@@ -176,7 +182,7 @@
     main.innerHTML = `<section class="band"><div class="wrap hero"><div>
       <h1>${wk.length ? `${plural(wk.length, "stock")} crossed in the last five sessions: ${up} up, ${dn} down` : "No EMA crosses in the last five sessions"}</h1>
       <p>${p(now)}% of the list is in an uptrend, with the 50-day EMA above the 200-day. A month ago it was ${p(mo)}%.</p>
-      <div class="figs num"><a href="#crosses"><b>${rec.length}</b><span>crossed in 10 sessions</span></a><a href="#screener" data-pre="soon"><b>${soon.length}</b><span>on course to cross</span></a><a href="#screener" data-pre="outer"><b>${outer.length}</b><span>at a ±2σ or ±3σ line</span></a></div></div>
+      <div class="figs num"><a href="#crosses"><b>${rec.length}</b><span>crossed in 10 sessions</span></a><a href="#screener" data-pre="soon"><b>${soon.length}</b><span>on course to cross</span></a><a href="#screener" data-pre="outer"><b>${outer.length}</b><span>at a ±2σ or ±3σ line</span></a>${SL ? `<a href="#shortlist"><b>${ON.size}</b><span>on the Shortlist</span></a>` : ""}</div></div>
       <div><div id="breadth"></div></div></div></section>
       <section class="sec wrap"><div class="grid">
       ${panel("p-cross", "Fresh crosses", "EMA 50/200, last 10 sessions", list(rec.slice(0, 6), r => crossWords(r), r => `<span class="${r.cross.dir > 0 ? "good" : "bad"}">${r.cross.dir > 0 ? "▲" : "▼"}</span> ${f("pct+", r.cross.since)}<i>since</i>`), rec.length ? (up >= dn ? "golden" : "death") : null)}
@@ -185,11 +191,54 @@
       ${panel("p-value", "Good businesses below fair value", "Growth, quality and safety score 70 or more", list(sortRows(R.filter(PRE.quality[1]), ["up", -1]).slice(0, 6), r => `Fair value ${money(r.fv.v)}, price ${money(r.price)}`, r => `<span class="good">${f("pct+", r.fv.up)}</span><i>business ${r.biz}</i>`), "quality")}
       ${panel("p-eps", "At EPS support", "At the low end of its usual P/E, estimates steady or rising", list(sortRows(R.filter(PRE.eps[1]), ["lt", -1]).slice(0, 6), r => `Support ${money(r.floor)}, price ${money(r.price)}`, r => `${f("pct", Math.abs(r.price / r.floor - 1))}<i>${r.price < r.floor ? "below" : "above"} support</i>`), "eps")}
       ${panel("p-mood", "Best and worst mood", "Analysts, headlines and short interest", list([...mood.slice(0, 3), ...mood.slice(-3)], r => `Headlines ${has(r.news.tone) ? sg(r.news.tone, 0) : "–"}, analysts ${has(r.an.score) ? sg(r.an.score, 0) : "–"}`, r => pill(r.moodp)), "moodup")}
-      ${panel("p-vol", "Options out of line", "Volatility Edge forecast against implied volatility", list(vol.slice(0, 6), r => `IV ${r.vol.iv.toFixed(0)}%, forecast ${r.vol.fc.toFixed(0)}%, read ${isoShort(r.vol.date)}`, r => `${VOL[r.vol.sig][0]}<i>${sg(r.vol.edge, 1)} pts</i>`, "No readings in the last 10 days."), "cheap")}
+      ${panel("p-vol", "Options out of line", `Volatility Edge forecast against implied volatility${vol.length ? ", last read " + isoShort(vol.map(r => r.vol.date).sort().pop()) : ""}`, list(vol.slice(0, 6), r => `IV ${r.vol.iv.toFixed(0)}%, forecast ${r.vol.fc.toFixed(0)}%${has(r.vol.fcc) ? `, corrected ${r.vol.fcc.toFixed(0)}%` : ""}`, r => `${VOL[r.vol.sig][0]}<i>${sg(r.vol.edge, 1)} pts</i>`, "No readings in the last 10 days."), "cheap")}
       ${panel("p-earn", "Next to report", "Earnings dates", list(rep.slice(0, 6), r => r.earn_est ? "Date is an estimate" : "Date confirmed", r => `${isoShort(r.earn)}<i>in ${plural(daysTo(r.earn), "day")}</i>`), rep.length && daysTo(rep[0].earn) <= 14 ? "soonE" : null)}
       ${red.length ? panel("p-reddit", "Talked about on Reddit", "Mentions in 24 hours. This measures attention, not approval.", list(red.slice(0, 6), r => `${r.reddit.prev} the day before`, r => `${r.reddit.n}`), null) : ""}
       </div></section>`;
     Charts.breadth($("#breadth"), b);
+  }
+
+  /* ---------- Shortlist ---------- */
+  const LIST = { long: "Long-term", swing: "Swing", cheap: "Cheap options", dear: "Expensive options" };
+  let allPicks = false;
+  function shortlist() {
+    if (!SL) { main.innerHTML = `<section class="band slim"><div class="wrap"><h1>The Shortlist did not load</h1><p>Reload the page to try again.</p></div></section>`; return; }
+    const q = SL.lists, opts = q.cheap.length + q.dear.length, rec = SL.record, H = [20, 60, 120, 250];
+    lastList = [...new Set([...q.long, ...q.swing, ...q.cheap, ...q.dear].map(c => c.t))];
+    const say = (cls, mark, title, lines) => `<div class="say"><i class="${cls}" aria-hidden="true">${mark}</i><b>${title}</b><p>${lines.map(esc).join(" ")}</p></div>`;
+    const card = c => `<article class="panel pick"><h3><a href="${href(esc(c.t))}"><b>${esc(c.t)}</b>${c.n === c.t ? "" : ` <span>${esc(c.n)}</span>`}</a>${c.fresh ? `<span class="pill new">New</span>` : ""}</h3>
+      <dl class="mini num">${c.stats.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>${say("good", "✓", "For", c.why)}${say("bad", "✕", "Against", c.but)}
+      <p class="small sub">On the list since ${isoShort(c.since)}.${c.earn ? ` Next earnings ${isoShort(c.earn)}${c.est ? ", estimated" : ""}.` : ""}</p></article>`;
+    const cards = (list, none) => list.length ? `<div class="cards">${list.map(card).join("")}</div>` : `<div class="note">${none}</div>`;
+    const pts = v => sg(v * 100, 1) + " pts", tone = v => !has(v) ? "" : v > 0 ? "good" : v < 0 ? "bad" : "";
+    const cell = h => h ? `<td>${pts(h.lead)}<small>${h.ahead} of ${h.n} ahead</small></td>` : `<td class="na">–</td>`;
+    const anyDone = H.some(h => rec.long.h[h] || rec.swing.h[h]), oldest = SL.picks.length ? Math.max(...SL.picks.map(p => p.day)) : 0;
+    const waiting = !SL.picks.length ? "No picks yet." : anyDone || oldest >= 20 ? "" : oldest > 0 ? `No results yet. The first picks are on session ${oldest} of 20.` : "No results yet. The first picks count as bought at the next close, and results start 20 sessions later.";
+    main.innerHTML = `<section class="band"><div class="wrap"><h1>${ON.size ? `${plural(ON.size, "stock passes", "stocks pass")} the Shortlist rules` : "Nothing passes the Shortlist rules today"}</h1>
+      <p>Three lists made by fixed rules at the closing prices of ${iso(SL.asof)}, each with the case against it. They're ideas to research, not advice.</p>
+      <div class="figs num">${[["long", q.long.length, "long-term"], ["swing", q.swing.length, "swing trades"], ["options", opts, "options"], ["record", SL.picks.length + SL.options.length, "picks on record"]].map(([k, n, w]) => `<a href="#shortlist" data-to="sl-${k}"><b>${n}</b><span>${w}</span></a>`).join("")}</div></div></section>
+      <section class="sec wrap anchor" id="sl-long"><div class="head"><div><h2>Long-term</h2><p>Long-term score of 75 or more, at least 10% below fair value with three of four methods agreeing, cheaper than its own usual P/E, EPS estimates holding or rising, and a price above its 50-day EMA.</p></div></div>
+        <p class="small sub">This rule is untested, because old analyst estimates aren't available. The record below is its test.</p>${cards(q.long, "No stock passes every test today.")}</section>
+      <section class="sec wrap anchor" id="sl-swing"><div class="head"><div><h2>Swing trades</h2><p>Relative strength of 90 or more in an uptrend, a long-term score of 70 or more, and EPS estimates holding or rising.</p></div></div>
+        <p class="small sub">Since 2002, stocks this strong beat the average stock here by 5.6 points over 120 sessions. Expect less: companies that failed aren't on this list, and two real momentum funds led the S&amp;P 500 by only 0.7 and 2.2 points. About half the picks were ahead, so a few big winners did most of the work.</p>${cards(q.swing, "No stock passes every test today.")}</section>
+      <section class="sec wrap anchor" id="sl-options"><div class="head"><div><h2>Options</h2><p>Still at least 10% and 3 points out of line with the corrected forecast after the bid-ask cost. Up to five on each side, all expiring before the next earnings report.</p></div></div>
+        <p class="small sub">The corrected forecast hasn't been tested against real options yet. Cheap options favour buying and expensive ones favour selling, but a seller can lose far more than the premium unless a spread caps the loss.</p>
+        ${!SL.readings ? `<div class="note">No option prices from market hours at this close. The list fills in after the next weekday screen.</div>` : !opts ? `<div class="note">None of today's ${SL.readings} readings is far enough out of line.</div>` : `${q.cheap.length ? `<h3 style="margin-bottom:12px">Cheap</h3>${cards(q.cheap)}` : ""}${q.dear.length ? `<h3 style="margin:${q.cheap.length ? 24 : 0}px 0 12px">Expensive</h3>${cards(q.dear)}` : ""}`}</section>
+      <section class="sec wrap anchor" id="sl-record"><div class="head"><div><h2>The record</h2><p>Every pick is logged the day it first appears and counts as bought at the next close. It's then compared with the average stock that was on the list that day.</p></div></div>
+        ${waiting ? `<div class="note">${waiting}</div>` : ""}
+        <h3 style="margin-bottom:12px">Lead over the average stock</h3><div class="scroll"><table><thead><tr><th scope="col" class="name">List</th><th scope="col">Picks</th>${H.map(h => `<th scope="col">${h} sessions</th>`).join("")}</tr></thead><tbody>${["long", "swing"].map(k => `<tr><td class="name"><b>${LIST[k]}</b></td><td>${rec[k].n}</td>${H.map(h => cell(rec[k].h[h])).join("")}</tr>`).join("")}</tbody></table></div>
+        ${SL.options.length ? `<h3 style="margin:26px 0 12px">Volatility that followed, against the price paid</h3><div class="scroll"><table><thead><tr><th scope="col" class="name">Side</th><th scope="col">Picks</th><th scope="col">Expired</th><th scope="col">Right</th><th scope="col">Average gain</th></tr></thead><tbody>${[["cheap", "Cheap"], ["dear", "Expensive"]].map(([k, w]) => `<tr><td class="name"><b>${w}</b></td><td>${rec[k].n}</td><td>${rec[k].done}</td><td>${rec[k].done ? `${rec[k].right} of ${rec[k].done}` : "–"}</td><td>${has(rec[k].gain) ? sg(rec[k].gain, 1) + " pts" : "–"}</td></tr>`).join("")}</tbody></table></div>` : ""}
+        <h3 style="margin:26px 0 12px">Every pick</h3><div id="sl-all"></div></section>`;
+    const draw = () => {
+      const P = SL.picks, n = allPicks ? P.length : 30, link = p => `<td class="name"><a href="${href(esc(p.t))}"><b>${esc(p.t)}</b><i>${esc(p.n)}</i></a></td>`;
+      const lead = p => has(p.last) && has(p.last_avg) ? p.last - p.last_avg : null;
+      const stocks = P.length ? `<div class="scroll"><table><thead><tr><th scope="col" class="name">Stock</th>${["List", "Lead", "So far", "Average stock", "Picked", "Bought at", "Sessions", "Now"].map(x => `<th scope="col">${x}</th>`).join("")}</tr></thead><tbody>${P.slice(0, n).map(p => `<tr>${link(p)}<td>${LIST[p.list]}</td><td class="${tone(lead(p)) || "na"}">${has(lead(p)) ? pts(lead(p)) : "–"}</td><td>${f("pct+", p.last)}</td><td>${f("pct+", p.last_avg)}</td><td>${isoShort(p.signal)}</td><td>${has(p.price) ? `${money(p.price)}<small>${isoShort(p.entry)}</small>` : "Next close"}</td><td>${p.entry ? p.day : "–"}</td><td>${p.on ? "On the list" : "Left"}</td></tr>`).join("")}</tbody></table></div>${P.length > n ? `<p style="margin-top:14px"><button class="btn" id="sl-more">Show all ${P.length}</button></p>` : ""}` : `<p class="none">None yet.</p>`;
+      const O = SL.options, options = O.length ? `<div class="scroll" style="margin-top:14px"><table><thead><tr><th scope="col" class="name">Option pick</th>${["Side", "Picked", "Expiry", "Volatility paid", "Corrected forecast", "What followed", "Gain"].map(x => `<th scope="col">${x}</th>`).join("")}</tr></thead><tbody>${O.slice(0, n).map(p => `<tr>${link(p)}<td>${p.side === "cheap" ? "Cheap" : "Expensive"}</td><td>${isoShort(p.signal)}</td><td>${isoShort(p.expiry)}</td><td>${p.paid.toFixed(1)}%</td><td>${p.corrected.toFixed(1)}%</td><td>${has(p.realised) ? p.realised.toFixed(1) + "%" : "–"}</td><td class="${tone(p.gain) || "na"}">${has(p.gain) ? sg(p.gain, 1) + " pts" : "–"}</td></tr>`).join("")}</tbody></table></div>` : "";
+      $("#sl-all").innerHTML = stocks + options + `<p class="small sub" style="margin-top:12px">Price changes, without dividends or trading costs. A result is fixed once its sessions are up. <a href="#method">How it works</a> · <a href="#screener" data-pre="short">Open the Shortlist in the screener</a></p>`;
+      const m = $("#sl-more"); if (m) m.onclick = () => { allPicks = true; draw(); };
+    };
+    draw();
+    $$("[data-to]").forEach(a => { a.onclick = e => { e.preventDefault(); $("#" + a.dataset.to).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" }); }; });
   }
 
   /* ---------- Screener ---------- */
@@ -342,7 +391,7 @@
     const r = BY[t];
     if (!r) { main.innerHTML = `<section class="band slim"><div class="wrap"><h1>${esc(t)} is not on the list</h1><p><a href="#screener">Back to the screener</a></p></div></section>`; return; }
     const i = lastList.indexOf(t), prev = i > 0 ? lastList[i - 1] : null, next = i >= 0 && i < lastList.length - 1 ? lastList[i + 1] : null;
-    const l = L(r), cf = r.chan, fv0 = r.fv, back = { screener: "Screener", crosses: "EMA crosses", lines: "2,500-day", fundamentals: "Fundamentals", today: "Today" }[backTo] || "Screener";
+    const l = L(r), cf = r.chan, fv0 = r.fv, back = { screener: "Screener", crosses: "EMA crosses", lines: "2,500-day", fundamentals: "Fundamentals", shortlist: "Shortlist", today: "Today" }[backTo] || "Screener";
     const sec = CTX.sector[r.sector];
     const bench = k => ({ fpe: sec.fpe, pe: sec.pe, eve: sec.eve, pb: sec.pb, ps: sec.ps, gm: sec.gm }[k]);
     const item = k => { const v = get(r, k); if (v === null) return ""; const p = r.pts[k], c = p === null ? "" : colour(p), b = bench(k); return `<li><span class="d ${c === "mid" ? "" : c}" aria-label="${{ good: "Good", bad: "Weak", mid: "Average" }[c] || "Not scored"}">${{ good: "✓", bad: "✕", mid: "•" }[c] || ""}</span><span>${esc(M[k].n)}${has(b) ? `<small>Sector middle ${f(M[k].f, b)}</small>` : ""}</span><b>${f(M[k].f, v)}</b></li>`; };
@@ -352,7 +401,7 @@
     main.innerHTML = `<section class="band slim"><div class="wrap"><div class="crumb"><a href="#${backTo}">← ${back}</a><span>${prev ? `<a href="${href(esc(prev))}">Previous: ${esc(prev)}</a>` : ""}${prev && next ? " &nbsp; " : ""}${next ? `<a href="${href(esc(next))}">Next: ${esc(next)}</a>` : ""}</span></div>
       <h1>${name(r)} <span style="font-weight:500">${esc(r.t)}</span></h1>
       <div class="quote num"><span class="p">${money(r.price)}</span><b>${f("pct+", r.d1)} on the day</b><span>${esc(r.sector)}, ${esc(r.industry || "")}</span><span>${bigMoney(r.mcap)}</span></div>
-      <div class="tools" style="margin-bottom:0"><button class="btn" data-star="${esc(t)}" aria-pressed="${S.stars.includes(t)}">${S.stars.includes(t) ? "★ Starred" : "☆ Star"}</button><a class="btn ghost" style="display:inline-flex;align-items:center;text-decoration:none;border-color:var(--ink)" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(r.tv)}" target="_blank" rel="noopener">Open in TradingView</a></div></div></section>
+      <div class="tools" style="margin-bottom:0"><button class="btn" data-star="${esc(t)}" aria-pressed="${S.stars.includes(t)}">${S.stars.includes(t) ? "★ Starred" : "☆ Star"}</button><a class="btn ghost" style="display:inline-flex;align-items:center;text-decoration:none;border-color:var(--ink)" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(r.tv)}" target="_blank" rel="noopener">Open in TradingView</a>${ON.has(t) ? `<a class="btn ghost" style="display:inline-flex;align-items:center;text-decoration:none;border-color:var(--ink)" href="#shortlist">On the Shortlist: ${ON.get(t).map(k => LIST[k].toLowerCase()).join(", ")}</a>` : ""}</div></div></section>
       <section class="sec wrap"><div class="scores num"><div><span>Overall</span><b>${r.score ?? "–"}</b><span>of 100</span></div><div><span>Long-term</span><b>${r.lt ?? "–"}</b><span>${has(r.grp.value) ? `value ${r.grp.value}, business ${r.biz ?? "–"}` : ""}</span></div><div><span>Trend</span><b>${r.trend ?? "–"}</b><span>relative strength ${r.rs ?? "–"}</span></div><div><span>Mood</span><b>${r.moodp ?? "–"}</b><span>50 is neutral</span></div><div><span>Options</span><b>${r.vol ? VOL[r.vol.sig][0] : "–"}</b><span>${r.vol ? `edge ${sg(r.vol.edge, 1)} pts` : "no recent reading"}</span></div></div></section>
       <section class="sec wrap"><div class="head">${seg("cm", [["crosses", "EMA crosses"], ["lines", "2,500-day lines"], ["eps", "EPS support"]], S.chart, "Chart")}<span id="sp"></span></div><p class="lead" id="cl"></p><div class="panel" style="padding:12px"><div id="chart" style="min-height:300px"></div></div><div class="keyline" id="ck"></div></section>
       <section class="sec wrap"><div class="two">
@@ -366,7 +415,7 @@
           <p style="margin-top:12px">${ledWords}${has(r.rev90) && r.rev90 < -.03 ? " Estimates are being cut, which moves the support price down." : ""}</p><div id="sur" style="margin-top:14px"></div></div></div></section>
       <section class="sec wrap"><div class="panel" id="p-fund"><h3>Fundamentals</h3><p class="sub">✓ favours the stock, ✕ counts against it, • is average</p><div class="grid" style="margin-top:10px">${["value", "growth", "quality", "safety", "owners"].map(group).join("")}</div></div></section>
       <section class="sec wrap"><div class="two"><div class="panel" id="p-years"><h3>Sales, profit and free cash flow</h3><p class="sub">Billions of US dollars, fiscal years</p><div id="yrs"></div></div>
-        <div class="panel" id="p-opt"><h3>Options</h3>${r.vol ? `<p class="big">${VOL[r.vol.sig][0]}</p><p class="sub">The forecast is ${r.vol.fc.toFixed(1)}% and implied volatility is ${r.vol.iv.toFixed(1)}%, for ${iso(r.vol.exp)}. ${r.vol.sig !== "none" ? (r.vol.robust ? "The reading holds when jump days are capped." : "The reading weakens when jump days are capped.") : ""} Read on ${iso(r.vol.date)}.</p>` : `<p class="none">Volatility Edge has no usable reading from the last 10 days. Wide quotes or earnings before every expiry are the usual reasons.</p>`}
+        <div class="panel" id="p-opt"><h3>Options</h3>${r.vol ? `<p class="big">${VOL[r.vol.sig][0]}</p><p class="sub">The forecast is ${r.vol.fc.toFixed(1)}%${has(r.vol.fcc) ? `, the corrected forecast ${r.vol.fcc.toFixed(1)}%` : ""} and implied volatility ${r.vol.iv.toFixed(1)}%, for ${iso(r.vol.exp)}. ${has(volGap(r)) ? (volSide(r) ? `After the correction and the bid-ask cost, options still look ${volSide(r) > 0 ? "cheap" : "expensive"} by ${Math.abs(volGap(r)).toFixed(1)} points. ` : volGap(r) ? `After the correction and the bid-ask cost, the gap is ${Math.abs(volGap(r)).toFixed(1)} points, too small to count on. ` : "After the correction and the bid-ask cost, no gap is left. ") : ""}${r.vol.sig !== "none" ? (r.vol.robust ? "The reading holds when jump days are capped." : "The reading weakens when jump days are capped.") : ""} Read on ${iso(r.vol.date)}.</p>` : `<p class="none">Volatility Edge has no usable reading from the last 10 days. Wide quotes or earnings before every expiry are the usual reasons.</p>`}
           <dl class="facts"><div><dt>Next earnings</dt><dd>${r.earn ? iso(r.earn) : "–"}${r.earn_est ? ", estimated" : ""}</dd></div><div><dt>20-day volatility</dt><dd>${has(r.hv20) ? r.hv20.toFixed(0) + "%" : "–"}</dd></div><div><dt>Beta</dt><dd>${has(r.beta) ? r.beta.toFixed(2) : "–"}</dd></div><div><dt>Dividend yield</dt><dd>${f("pct2", r.dy)}</dd></div><div><dt>From 52-week high</dt><dd>${f("pct+", r.off_hi)}</dd></div><div><dt>RSI 14</dt><dd>${has(r.rsi) ? r.rsi.toFixed(0) : "–"}</dd></div></dl></div></div></section>
       <section class="sec wrap"><div class="two"><div class="panel" id="p-news"><h3>Headlines ${has(r.news.tone) ? pill(Math.round(50 + r.news.tone / 2)) : ""}</h3><p class="sub">${r.news.n ? `${r.news.pos} positive and ${r.news.neg} negative of ${r.news.n} in three weeks. ▲ and ▼ are an automatic reading of the wording.` : ""}</p><div id="nw"><p class="none">Loading.</p></div></div>
         <div class="panel" id="p-an"><h3>Analysts and short sellers</h3><p class="sub">${r.an.buy + r.an.hold + r.an.sell ? `${r.an.buy} say buy, ${r.an.hold} hold, ${r.an.sell} sell` : "No ratings"}${has(r.an.buy_share_3m) ? `. Three months ago ${Math.round(r.an.buy_share_3m * 100)}% said buy, now ${Math.round(r.an.buy_share * 100)}%.` : ""}</p><div id="tg"></div>
@@ -449,6 +498,13 @@
       <p>Growth is the middle one of three readings: next year's EPS growth, next year's sales growth and past sales growth, capped at 20%. Property companies use operating cash flow per share. Berkshire is left out.</p>
       <h2>EPS support</h2><p>Next year's EPS × the P/E the stock has traded above 90% of the time since about 2022. It moves when estimates move, so check whether they are rising.</p>
       <h2>Scores and colours</h2><p>Each number scores 0 to 100. A score of 66 or more is green and one below 34 is red. Forward P/E and EV/EBITDA are green when at least 3% below the sector's middle and red when more than 18% above it. The other numbers change colour here:</p><ul>${["vsown", "fcfy", "up", "rg", "rcagr", "epsg1", "geps", "rev90", "om", "roic", "roe", "fcfm", "nde", "icov", "floor", "led", "shr"].map(k => { const [g, b] = Model.edges(th(k)), low = g < b; return `<li>${esc(M[k].n)}: green ${low ? "below" : "above"} ${f(M[k].f, g)}, red ${low ? "above" : "below"} ${f(M[k].f, b)}</li>`; }).join("")}</ul><p>Utilities, pipelines and property companies get looser debt thresholds. A low P/E on unusually high earnings cannot score green for value.</p>
+      <h2>Shortlist</h2><p>Three lists made by fixed rules at every update. Nobody picks the stocks by hand. They always use the default assumptions, whatever you set on the Fundamentals page.</p><ul>
+      <li><b>Long-term:</b> score of 75 or more, at least 10% below fair value with three of four methods agreeing, 5% or more below what its own usual P/E implies, a next-year EPS estimate that hasn't fallen in 90 days, more estimates raised than cut in 30 days, a price above its 50-day EMA, and no orange mark.</li>
+      <li><b>Swing:</b> 50-day EMA above the 200-day, price above the 200-day, relative strength of 90 or more, long-term score of 70 or more, the same two tests on estimates, and no orange mark. Golden crosses are not used: they lagged the average stock.</li>
+      <li><b>Options:</b> that day's reading, taken during market hours, with at least 500 contracts open at the strike. The corrected forecast must differ from the price of volatility by 3 points and 10%, after half the bid-ask spread.</li></ul>
+      <p>The arguments for and against are written from the same data by fixed rules, strongest first. A pick counts as bought at the close after it appears. Its results after 20, 60, 120 and 250 sessions are compared with the average of every stock that was on the list that day, including those that have left since. A stock that drops off and returns within 20 sessions is the same pick. Option picks are right when the volatility that follows is above the price paid, or below the price received.</p>
+      <p>The 5.6 points quoted for strong stocks come from the monthly record of companies already worth $20 billion at the time. The rule was chosen from about 30 that were tried, which flatters it too. The two funds are MTUM since 2013 and SPMO since 2015, against SPY.</p>
+      <h2>Volatility forecasts</h2><p>The <b>forecast</b> blends the stock's own volatility over 10, 20, 60 and 250 days, like the Volatility Edge indicator. It includes past earnings jumps, but the options checked expire before the next report, and volatile spells fade. So it runs high for volatile stocks. The <b>corrected forecast</b> is 1.38 × (forecast × the same forecast with jump days capped)<sup>0.451</sup>, adjusted for the trading days left before expiry. For stocks with a forecast of 35% or more, from 2008 to 2026, the forecast averaged 52% and the corrected one 45%, and 46% followed. Weeks with earnings were left out of that test, going by unusual volume.</p>
       <h2>Mood</h2><p>45% analysts (ratings, targets, changes in 60 days), 40% headlines, 15% short interest. Where Yahoo has no usable short interest, as for several big banks, the other two carry the score. Yahoo's list of analyst changes can run weeks behind, so recent ones are also read from headlines. Headline tone is a word-and-pattern score on headlines that name the company, so it misses sarcasm and context. On 100 headlines read by hand it matched 77 times and was flatly wrong once. Some rules were adjusted on that same sample, so expect a little worse. ${m.reddit ? "Reddit counts come from ApeWisdom and show attention only, so they are not part of the score. Tickers that are everyday words (ALL, NOW, ICE) have no count." : "Reddit counts were not available for this update."}</p>
       <h2>Sources</h2><p>Prices, statements, estimates, ratings and headlines: Yahoo Finance. Options readings: the Volatility Edge screen in the same repository. ${m.stale && Object.keys(m.stale).length ? "Some stocks are on earlier data because Yahoo refused a request: " + esc([...new Set(Object.values(m.stale).flat())].slice(0, 30).join(", ")) + "." : ""} Yahoo's figures can be late or wrong, so check the company's filing before acting on one. This is a research tool, not advice.</p></section>`;
   }
@@ -469,7 +525,7 @@
     const p = e.target.closest("[data-pre]");
     if (p) { S.filters = []; S.sector = ""; applyPreset(p.dataset.pre); if (location.hash === "#screener") route(); }
   });
-  const VIEWS = { today, screener, crosses, lines, fundamentals, method };
+  const VIEWS = { today, shortlist, screener, crosses, lines, fundamentals, method };
   function route() {
     const h = location.hash.slice(1) || "today", st = h.startsWith("s-"), v = st ? null : VIEWS[h] ? h : "today";
     Charts.clear();
@@ -479,8 +535,9 @@
   }
   addEventListener("hashchange", () => { if (R) route(); });
 
-  const start = kept => { if (kept && kept.S) Object.assign(S, kept.S); fetch("data/stocks.json").then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(j => {
-    D = j; R = j.rows; R.forEach(r => { BY[r.t] = r; }); recalc();
+  const start = kept => { if (kept && kept.S) Object.assign(S, kept.S); Promise.all([fetch("data/stocks.json").then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }), fetch("data/shortlist.json").then(r => r.ok ? r.json() : null).catch(() => null)]).then(([j, sl]) => {
+    D = j; R = j.rows; R.forEach(r => { BY[r.t] = r; }); SL = sl; recalc();
+    if (SL) for (const k in LIST) for (const c of SL.lists[k]) ON.set(c.t, [...(ON.get(c.t) || []), k]);
     $("#foot").innerHTML = `${R.length} stocks. Closing prices of ${iso(D.meta.asof)}. Data from Yahoo Finance${D.meta.reddit ? ", ApeWisdom" : ""} and the Volatility Edge screen. Estimates for research, not advice. <a href="#method">How it works</a>`;
     route();
   }).catch(e => { $("#main h1").textContent = "The stock data did not load"; $("#load").textContent = "Check your connection and reload the page. (" + e.message + ")"; }); };

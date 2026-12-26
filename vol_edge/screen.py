@@ -10,7 +10,8 @@ import pandas as pd
 
 from . import market_data as md
 from .options import ET, atm_quote, choose_expiry, rank_expiries
-from .volatility import forecast_volatility
+from .session import trading_years
+from .volatility import corrected_forecast, forecast_volatility
 
 
 def split_today(df: pd.DataFrame, now: dt.datetime) -> tuple[pd.Series, float, pd.Timestamp]:
@@ -85,6 +86,10 @@ def screen_one(yahoo: str, df: pd.DataFrame, now: dt.datetime, r: float, cfg: di
         signal = "cheap" if edge >= min_edge else "expensive" if edge <= -min_edge else "none"
         robust = bool((signal == "cheap" and edge_c >= min_edge) or
                       (signal == "expensive" and edge_c <= -min_edge))
+        corrected = corrected_forecast(base.forecast, capped.forecast if capped else base.forecast)
+        # quoted volatility counts calendar days, so count the trading days this option really has left
+        corrected_iv = corrected * math.sqrt(trading_years(now, quote.expiry) / quote.t_years)
+        half = quote.rel_spread / 2 if quote.rel_spread == quote.rel_spread else 0.0
         put_mid = quote.put_mid if quote.put_mid == quote.put_mid else math.nan
         capital = (put_mid * 100 + abs(quote.put_delta) * 100 * spot
                    if put_mid == put_mid and quote.put_delta == quote.put_delta else math.nan)
@@ -93,6 +98,10 @@ def screen_one(yahoo: str, df: pd.DataFrame, now: dt.datetime, r: float, cfg: di
             strike=quote.strike, iv=round(quote.iv, 2), call_iv=round(quote.call_iv, 2),
             put_iv=round(quote.put_iv, 2), yahoo_iv=round(quote.yahoo_iv, 2),
             forecast=round(base.forecast, 2), forecast_capped=round(capped.forecast, 2) if capped else math.nan,
+            corrected=round(corrected, 2), corrected_iv=round(corrected_iv, 2),
+            edge_corrected=round(corrected_iv - quote.iv, 2),
+            iv_buy=round(quote.iv * (1 + half), 2), iv_sell=round(quote.iv * (1 - half), 2),
+            quoted_at="" if allow_last_price else now.astimezone(ET).isoformat(timespec="minutes"),
             edge=round(edge, 2), edge_capped=round(edge_c, 2), signal=signal, robust=robust,
             hv_short=round(base.hv[windows[0]], 2), hv_medium=round(base.hv[windows[1]], 2),
             hv_long=round(base.hv[windows[2]], 2), hv_year=round(base.hv[windows[3]], 2),

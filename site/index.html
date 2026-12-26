@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>50B+ stock dashboard</title>
-<meta name="claude:search" content="An interactive stock screener and dashboard for about 250 US-listed companies worth $50 billion or more. It shows 50/200-day EMA crosses, 2,500-day standard deviation lines, colour-coded fundamentals, adjustable fair value, EPS support and public sentiment, with filters, saved screens and a page per stock. Sky blue bands on white, sortable tables and charts. Similar to Finviz or a TradingView screener.">
+<meta name="claude:search" content="An interactive stock screener and dashboard for about 250 US-listed companies worth $50 billion or more. It shows 50/200-day EMA crosses, 2,500-day standard deviation lines, colour-coded fundamentals, adjustable fair value, EPS support and public sentiment, with filters, saved screens, a page per stock and a rule-based shortlist that tracks its own picks. Sky blue bands on white, sortable tables and charts. Similar to Finviz or a TradingView screener.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234fb3e8'/%3E%3Cpath d='M4 23l8-9 6 5 10-12' fill='none' stroke='%2310223a' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,7 +15,7 @@
   <div class="wrap bar">
     <a class="brand" href="#today" aria-label="50B+ dashboard, start page">50B+</a>
     <nav class="tabs" id="tabs" aria-label="Pages">
-      <a href="#today">Today</a><a href="#screener">Screener</a><a href="#crosses">EMA crosses</a><a href="#lines">2,500-day</a><a href="#fundamentals">Fundamentals</a><a href="#method">Method</a>
+      <a href="#today">Today</a><a href="#shortlist">Shortlist</a><a href="#screener">Screener</a><a href="#crosses">EMA crosses</a><a href="#lines">2,500-day</a><a href="#fundamentals">Fundamentals</a><a href="#method">Method</a>
     </nav>
     <div class="find">
       <input id="find" type="search" placeholder="Find a stock" autocomplete="off" aria-label="Find a stock" role="combobox" aria-expanded="false" aria-controls="find-list">

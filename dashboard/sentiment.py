@@ -75,7 +75,7 @@ SKIP = re.compile(r"market (forecast|size|report|analysis)|market strategy repor
 
 def short_name(name: str) -> str:
     n = re.sub(r"^the\s+", "", name.strip(), flags=re.I)
-    return re.sub(LEGAL, "", n, flags=re.I).strip(" ,.&")
+    return re.sub(r"\s+and$", "", re.sub(LEGAL, "", n, flags=re.I).strip(" ,.&"))
 
 
 def names_for(ticker: str, name: str) -> list[str]:

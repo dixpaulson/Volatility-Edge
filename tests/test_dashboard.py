@@ -5,9 +5,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from dashboard import build as B
 from dashboard import sentiment as S
 from dashboard import trend as T
 from dashboard import value as V
+from vol_edge.volatility import corrected_forecast
 
 
 def walk(n, seed=0, drift=0.0004, vol=0.015, start=100.0):
@@ -154,3 +156,33 @@ def test_implausibly_small_short_interest_is_treated_as_missing():
     assert good["pct"] == .0114 and good["chg"] == .1
     news, an = {"n": 10, "tone": -20}, {"score": 40}
     assert S.blend(news, an, bad) == round((.40 * -20 + .45 * 40) / .85)
+
+
+def test_corrected_forecast_comes_back_down_for_volatile_stocks_only():
+    assert corrected_forecast(26, 26) == pytest.approx(26, rel=.01)
+    assert corrected_forecast(60, 50) == pytest.approx(51.1, abs=.3) and corrected_forecast(84, 82) < 77
+    assert corrected_forecast(16, 16) > 16
+
+
+def test_options_readings_add_the_correction_and_the_bid_ask_cost(tmp_path):
+    head = "ticker,status,expiry,dte,iv,forecast,forecast_capped,edge,edge_capped,signal,robust,iv_pctile,rel_spread,open_interest,hv_short"
+    row = "X,ok,2027-01-15,22,30,41.28,39.14,11.28,9.14,cheap,True,20,0.04,5000,37"
+    (tmp_path / "2026-12-24.csv").write_text(f"{head}\n{row}\n")
+    (tmp_path / "2026-12-28.csv").write_text(f"{head},corrected_iv,iv_buy,iv_sell,quoted_at\n{row.replace('X,', 'Y,', 1)},35.5,30.7,29.3,2026-12-28T13:05-05:00\n")
+    r = B.options_readings(tmp_path, dt.date(2026, 12, 29))
+    assert r["X"]["fcc"] == pytest.approx(corrected_forecast(41.28, 39.14) * math.sqrt(14 / 252 / (22 / 365))) and not r["X"]["live"]
+    assert r["X"]["buy"] == pytest.approx(30.6) and r["X"]["sell"] == pytest.approx(29.4)
+    assert (r["Y"]["fcc"], r["Y"]["buy"], r["Y"]["sell"], r["Y"]["live"]) == (35.5, 30.7, 29.3, True)
+
+
+def test_stocks_that_left_the_list_stay_in_the_record(tmp_path):
+    f = tmp_path / "members.csv"
+    assert B.left_the_list(f, ["A"], dt.date(2027, 1, 4)) == []
+    f.write_text("t,first,latest\nA,2026-12-24,2027-01-04\nGONE,2026-12-24,2026-12-30\nOLD,2024-01-02,2025-06-01\n")
+    assert B.left_the_list(f, ["A"], dt.date(2027, 1, 4)) == ["GONE"]
+
+
+def test_prices_are_stored_from_the_first_close():
+    cal = pd.bdate_range("2026-12-01", periods=6)
+    c = B.on_calendar(pd.Series([10.0, 11.123456, 12.0], index=[cal[2], cal[3], cal[5]]), cal)
+    assert c == {"s": 2, "c": [10.0, 11.123, 11.123, 12.0]}

@@ -44,6 +44,7 @@ p{margin:0;max-width:68ch}a{color:inherit}button,input,select{font:inherit;color
 .hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:20px 48px;align-items:end}
 @media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
 .figs{display:flex;flex-wrap:wrap;gap:14px 34px;margin-top:22px}
+@media(max-width:600px){.figs{gap:14px 20px}}
 .figs a{text-decoration:none}.figs b{display:block;font:600 34px/1 var(--h)}.figs span{font-size:14px;font-weight:500}
 .figs a:hover span{text-decoration:underline}
 .sec{padding-block:clamp(22px,3vw,40px)}
@@ -135,6 +136,22 @@ svg text.on{fill:var(--ink);font-weight:600}
 .band svg text{fill:var(--ink)}
 #tip{position:fixed;z-index:50;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:10px;padding:8px 11px;font-size:14px;line-height:1.4;max-width:260px;font-variant-numeric:tabular-nums}
 #tip b{font-weight:600}
+
+/* shortlist */
+.cards{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr))}
+.pick{display:flex;flex-direction:column;gap:10px}
+.pick h3{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0}
+.pick h3 a{text-decoration:none}.pick h3 a:hover b{text-decoration:underline}
+.pick h3 span{font:400 15px/1.3 var(--f);color:var(--ink2)}
+.pick .new{flex:none;background:var(--accent);color:var(--on-accent);font:600 13px/1.5 var(--f)}
+.mini{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0;padding-block:2px 4px}
+.mini dt{font-size:13px;color:var(--ink2)}.mini dd{margin:0;font:600 19px/1.2 var(--h)}
+.say{display:grid;grid-template-columns:20px minmax(0,1fr);gap:2px 8px;font-size:15px}
+.say b{grid-column:2;font-weight:600}.say i{font-style:normal;font-weight:700;text-align:center}.say p{grid-column:2}
+.pick .small{margin-top:auto;padding-top:2px}
+.sec>.head+.small{margin:-4px 0 14px;max-width:80ch}.sec>.head+h3{margin-top:22px}
+.anchor{scroll-margin-top:12px}
+@media(max-width:860px){.anchor{scroll-margin-top:52px}}
 
 /* stock page */
 .crumb{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;font-size:15px;font-weight:600;margin-bottom:10px}
