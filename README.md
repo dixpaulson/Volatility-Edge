@@ -43,6 +43,32 @@ Give it 2–3 months before trusting it. If the forecast isn't beating the IV, t
 | IV vs past year | Share of the past year's days with 20-day volatility below today's IV |
 | Capital per contract | One at-the-money put + the shares needed to hedge it (works in a TFSA, no shorting) |
 
+## Dashboard
+
+An interactive website for the same list of stocks, rebuilt every weekday evening by the *Dashboard* workflow:
+
+- **Today**: new EMA 50/200 crosses, stocks about to cross, stocks at a ±2σ or ±3σ line
+- **Screener**: ready-made screens, your own filters, saved screens, sortable columns, *Copy for TradingView*
+- **EMA crosses** and **2,500-day**: what crossed, what is close, and what followed past signals
+- **Fundamentals**: colour-coded numbers and a fair value you can change with sliders
+- **A page per stock**: charts, fair value by method, EPS support, headlines, analysts, short interest, options reading
+
+How each number is worked out is on the site's *Method* page. The code:
+
+| Where | What |
+| --- | --- |
+| `dashboard/fetch.py` | Yahoo and Reddit downloads, with the last good answer kept per stock |
+| `dashboard/trend.py` | EMAs, crosses, 2,500-day channel and bands, past-signal checks |
+| `dashboard/value.py` | Fundamentals, earnings path, usual P/E range |
+| `dashboard/sentiment.py` | Headline tone, analysts, short interest |
+| `dashboard/build.py` | Writes `site/data/` |
+| `site/model.js` | Fair value, colour thresholds and scores. Change a threshold here and every page follows. |
+| `site/app.js`, `site/charts.js`, `site/style.css` | The pages |
+
+To see it locally: `python -m dashboard.build`, then `python -m http.server -d site` and open http://localhost:8000.
+
+**First-time setup:** Settings → Pages → Source → **GitHub Actions**. After that the workflow publishes by itself. The site is public, like this repo.
+
 ## Settings
 
 Edit `config.toml` and commit. The main ones:
@@ -54,6 +80,7 @@ Edit `config.toml` and commit. The main ones:
 | `forecast.pull_toward_normal` | 0.25 | How much to assume volatility reverts to normal |
 | `signal.min_edge` | 3.0 | Vol points needed to call something cheap or expensive |
 | `options.max_rel_spread` | 0.10 | Liquidity filter |
+| `dashboard.reddit` | true | Show Reddit mentions on the website |
 
 ## Phone alerts (optional)
 
