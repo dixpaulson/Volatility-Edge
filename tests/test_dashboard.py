@@ -145,3 +145,12 @@ def test_usual_pe_uses_what_the_next_year_earned():
     price = pd.Series([20 * np.interp(d.toordinal() + 365, x, y) for d in days.date], index=days)
     b = V.pe_band(path, price)
     assert b["lo"] == pytest.approx(20, abs=.01) and b["hi"] == pytest.approx(20, abs=.01)
+
+
+def test_implausibly_small_short_interest_is_treated_as_missing():
+    bad = S.short_reading({"defaultKeyStatistics": {"shortPercentOfFloat": 0.0, "sharesShort": 43971, "sharesShortPriorMonth": 63115}})
+    good = S.short_reading({"defaultKeyStatistics": {"shortPercentOfFloat": .0114, "sharesShort": 110, "sharesShortPriorMonth": 100}})
+    assert bad["pct"] is None and bad["score"] is None and bad["chg"] is None
+    assert good["pct"] == .0114 and good["chg"] == .1
+    news, an = {"n": 10, "tone": -20}, {"score": 40}
+    assert S.blend(news, an, bad) == round((.40 * -20 + .45 * 40) / .85)

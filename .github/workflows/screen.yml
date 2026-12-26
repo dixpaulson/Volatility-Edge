@@ -2,9 +2,10 @@ name: Daily screen
 
 on:
   schedule:
-    # 19:45 UTC on weekdays = 2:45 pm ET in winter, 3:45 pm ET in summer (before the 4 pm close,
-    # while option quotes are live). GitHub may start scheduled runs a few minutes late.
-    - cron: "45 19 * * 1-5"
+    # GitHub has been starting this job 4 to 6 hours late, after the close. So it is asked for every half hour
+    # from 10:13 to 18:43 UTC, and the first start between 11 am ET and 15 minutes before the close runs the
+    # screen. All other starts stop within seconds (see vol_edge/session.py).
+    - cron: "13,43 10-18 * * 1-5"
   workflow_dispatch:
     inputs:
       force:
@@ -28,16 +29,27 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }} # the newest commit, so a waiting start sees that today is already done
+
+      - name: Is it time?
+        id: gate
+        if: github.event_name == 'schedule'
+        shell: bash # so an error here fails the job instead of skipping the day quietly
+        run: python3 vol_edge/session.py | tee -a "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v5
+        if: github.event_name != 'schedule' || steps.gate.outputs.go == 'true'
         with:
           python-version: "3.12"
           cache: pip
 
       - name: Install
+        if: github.event_name != 'schedule' || steps.gate.outputs.go == 'true'
         run: pip install -r requirements.txt
 
       - name: Run screen
+        if: github.event_name != 'schedule' || steps.gate.outputs.go == 'true'
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: |
@@ -47,6 +59,7 @@ jobs:
           python run_screen.py $ARGS
 
       - name: Save results to the repo
+        if: github.event_name != 'schedule' || steps.gate.outputs.go == 'true'
         run: |
           git config user.name "volatility-edge-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
