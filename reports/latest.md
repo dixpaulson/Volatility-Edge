@@ -1,35 +1,34 @@
-# Volatility Edge — 2026-12-30
+# Volatility Edge — 2026-12-31
 
-Run 2026-12-30 12:40 ET · universe: 253 US stocks ≥ $50B (TradingView screener) · screened 36 · risk-free rate 4.31%
+Run 2026-12-31 12:54 ET · universe: 253 US stocks ≥ $50B (TradingView screener) · screened 30 · risk-free rate 4.30%
 
 ## Cheap: forecast above IV by ≥ 3 pts (buy-and-hedge side)
 
 | Ticker | Price | Expiry (days) | IV | Forecast | Corrected forecast | Edge | Edge if jumps capped | IV vs past year | ATM put | Capital per contract* |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **AMD** | 476.30 | 2027-01-22 (23) | 58.7% | 83.5% | 71.7% | **+24.8** | +20.2 ✓ | above 42% of days | 28.90 | $25,937 |
-| **BE** | 208.24 | 2027-01-29 (30) | 77.5% | 99.0% | 85.9% | **+21.5** | +20.1 ✓ | above 7% of days | 18.73 | $11,544 |
-| **DELL** | 358.86 | 2027-01-22 (23) | 62.6% | 79.4% | 67.7% | **+16.8** | +10.3 ✓ | above 31% of days | 21.78 | $19,063 |
-| **MRVL** | 158.51 | 2027-01-22 (23) | 64.5% | 80.5% | 70.0% | **+16.1** | +13.1 ✓ | above 32% of days | 10.60 | $8,733 |
-| **NVDA** | 136.98 | 2027-02-05 (37) | 49.3% | 63.7% | 52.9% | **+14.5** | +1.9 | above 86% of days | 9.80 | $8,029 |
-| **INTC** | 56.76 | 2027-01-22 (23) | 63.9% | 78.2% | 66.5% | **+14.3** | +7.4 ✓ | above 25% of days | 3.60 | $3,037 |
-| **ORCL** | 113.68 | 2027-01-22 (23) | 51.5% | 63.1% | 56.8% | **+11.6** | +10.8 ✓ | above 34% of days | 5.95 | $6,022 |
-| **LRCX** | 175.88 | 2027-01-22 (23) | 61.3% | 72.8% | 64.0% | **+11.4** | +9.0 ✓ | above 46% of days | 9.82 | $8,899 |
-| **AVGO** | 395.25 | 2027-01-29 (30) | 41.4% | 52.4% | 47.6% | **+11.0** | +8.4 ✓ | above 43% of days | 17.38 | $20,071 |
-| **HOOD** | 70.55 | 2027-01-29 (30) | 59.8% | 69.8% | 63.0% | **+10.0** | +9.8 ✓ | above 29% of days | 4.90 | $3,822 |
-| **QCOM** | 160.88 | 2027-01-29 (30) | 45.8% | 54.3% | 48.7% | **+8.4** | +4.7 ✓ | above 46% of days | 7.58 | $8,017 |
-| **SNDK** | 86.12 | 2027-02-05 (37) | 91.2% | 98.4% | 85.9% | **+7.2** | +6.0 ✓ | above 29% of days | 9.05 | $4,509 |
-| **TSLA** | 384.03 | 2027-01-22 (23) | 39.9% | 46.4% | 41.6% | **+6.5** | +2.6 | above 40% of days | 14.77 | $19,877 |
-| **HPE** | 49.52 | 2027-01-22 (23) | 55.3% | 60.7% | 53.4% | **+5.4** | +1.0 | above 46% of days | 2.74 | $2,723 |
-| **PLTR** | 212.33 | 2027-01-29 (30) | 44.6% | 49.2% | 45.3% | **+4.6** | +2.9 | above 18% of days | 11.60 | $11,829 |
+| **MU** | 679.29 | 2027-02-05 (36) | 60.1% | 81.8% | 71.9% | **+21.7** | +19.9 ✓ | above 19% of days | 60.62 | $41,167 |
+| **AMD** | 460.48 | 2027-01-29 (29) | 62.7% | 82.3% | 70.6% | **+19.5** | +14.9 ✓ | above 44% of days | 31.10 | $24,045 |
+| **ARM** | 170.35 | 2027-01-29 (29) | 69.1% | 86.5% | 74.3% | **+17.4** | +13.4 ✓ | above 32% of days | 12.65 | $8,931 |
+| **MRVL** | 153.84 | 2027-01-29 (29) | 67.1% | 79.8% | 69.4% | **+12.7** | +9.8 ✓ | above 36% of days | 11.48 | $8,397 |
+| **BE** | 202.51 | 2027-01-29 (29) | 80.3% | 92.4% | 79.9% | **+12.1** | +10.6 ✓ | above 9% of days | 18.90 | $11,416 |
+| **NVDA** | 134.07 | 2027-02-05 (36) | 51.3% | 63.1% | 52.0% | **+11.8** | -0.8 | above 87% of days | 8.70 | $7,245 |
+| **INTC** | 55.15 | 2027-01-22 (22) | 67.2% | 77.4% | 65.1% | **+10.2** | +3.3 ✓ | above 27% of days | 3.35 | $2,841 |
+| **AVGO** | 385.68 | 2027-01-29 (29) | 43.3% | 52.1% | 46.9% | **+8.8** | +6.2 ✓ | above 51% of days | 17.35 | $19,484 |
+| **SNDK** | 83.52 | 2027-01-29 (29) | 89.0% | 97.2% | 83.8% | **+8.3** | +7.0 ✓ | above 25% of days | 8.95 | $4,842 |
+| **NU** | 12.59 | 2027-01-29 (29) | 37.7% | 45.4% | 40.2% | **+7.7** | +2.5 | above 31% of days | 0.46 | $599 |
+| **QCOM** | 156.84 | 2027-01-22 (22) | 47.3% | 54.4% | 47.8% | **+7.0** | +3.3 ✓ | above 48% of days | 5.90 | $7,368 |
+| **HOOD** | 69.42 | 2027-01-29 (29) | 61.6% | 68.1% | 61.0% | **+6.5** | +6.2 ✓ | above 33% of days | 4.82 | $3,792 |
+| **ORCL** | 109.63 | 2027-01-29 (29) | 54.3% | 60.1% | 54.3% | **+5.8** | +5.0 ✓ | above 42% of days | 6.78 | $5,857 |
+| **META** | 693.76 | 2027-01-22 (22) | 36.3% | 39.4% | 36.0% | **+3.1** | +1.0 | above 24% of days | 24.30 | $35,676 |
 
 ## Expensive: forecast below IV by ≥ 3 pts (selling side)
 
 | Ticker | Price | Expiry (days) | IV | Forecast | Corrected forecast | Edge | Edge if jumps capped | IV vs past year | ATM put | Capital per contract* |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **BSX** | 45.43 | 2027-01-22 (23) | 35.0% | 29.3% | 27.4% | **-5.7** | -8.4 ✓ | above 47% of days | 1.82 | $2,575 |
-| **CRM** | 154.74 | 2027-01-29 (30) | 39.7% | 35.1% | 33.3% | **-4.6** | -6.2 ✓ | above 36% of days | 6.90 | $8,017 |
-| **KO** | 94.14 | 2027-01-29 (30) | 18.7% | 14.5% | 15.2% | **-4.2** | -4.3 ✓ | above 64% of days | 1.74 | $4,554 |
-| **UBER** | 58.21 | 2027-01-29 (30) | 34.3% | 30.4% | 29.7% | **-3.9** | -4.2 ✓ | above 53% of days | 2.11 | $2,839 |
+| **UBER** | 57.58 | 2027-01-29 (29) | 34.6% | 28.6% | 27.8% | **-6.0** | -6.3 ✓ | above 56% of days | 2.34 | $3,093 |
+| **KO** | 93.17 | 2027-01-29 (29) | 19.0% | 14.0% | 14.6% | **-5.0** | -5.2 ✓ | above 66% of days | 1.73 | $4,487 |
+| **CRM** | 150.93 | 2027-01-29 (29) | 40.0% | 35.1% | 32.9% | **-5.0** | -6.5 ✓ | above 38% of days | 6.05 | $7,345 |
+| **AMZN** | 267.60 | 2027-01-29 (29) | 31.4% | 28.0% | 27.3% | **-3.4** | -3.7 ✓ | above 54% of days | 10.00 | $14,579 |
 
 ✓ = the edge survives when jump days are capped at 3× a normal day (less likely to be driven by one or two freak days).
 
@@ -39,20 +38,19 @@ Corrected forecast = the forecast without its habit of running high for volatile
 
 ## Scorecard (forecasts checked after expiry)
 
-No forecasts have reached expiry yet (74 logged). Results appear here once the first logged expiries pass.
+No forecasts have reached expiry yet (104 logged). Results appear here once the first logged expiries pass.
 
 ## Skipped
 
 | Reason | Stocks |
 | --- | --- |
-| bid-ask too wide | 122 |
+| bid-ask too wide | 130 |
 | earnings inside every candidate expiry | 75 |
-| open interest too low | 8 |
-| no quotes within 10% of the money | 5 |
+| open interest too low | 9 |
+| no quotes within 10% of the money | 3 |
 | not enough price history | 2 |
 | no listed options | 2 |
 | no strikes with both a call and a put | 2 |
-| no price history | 1 |
 
 ---
 Research tool, not trade advice. Expiries that include earnings are excluded, but other scheduled events (Fed days, product launches, legal rulings) are not. Check each name before trading.
