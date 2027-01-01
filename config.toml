@@ -29,6 +29,25 @@ min_edge = 3.0                           # vol points between forecast and IV be
 top_n = 15                               # rows per list in the report
 alert_n = 5                              # names per list in the phone alert
 
+[spreads]                                # the Put spreads page (run_spreads.py, with the daily screen)
+min_market_cap = 30_000_000_000          # step 1: US$30B and up, including US listings of foreign companies
+types = ["stock", "dr"]
+exchanges = ["NASDAQ", "NYSE", "AMEX"]
+option_volume = [100_000, 25_000, 5_000] # step 1: contracts a day. The page opens on the first and offers the others
+iv = [30, 55]                            # step 1: implied volatility, in %
+target_dte = 30                          # step 3: the expiry closest to this many calendar days...
+min_dte = 18                             # ...within this window...
+max_dte = 45                             # ...that ends before the next earnings report
+pop = [0.70, 0.80]                       # step 3: chance of profit at expiry
+safer_pop = 0.85                         # the "safer" spread may go up to here
+max_loss = 500                           # US$ per contract
+max_width = 5.0                          # US$ between the strikes
+max_width_moves = 0.6                    # and no wider than this share of the stock's expected move
+min_credit = 0.10                        # US$ per share
+min_fill = 0.25                          # skip if selling at the bid and buying at the ask pays less than this share of the mid
+min_open_interest = 10                   # on each leg
+shown = 5                                # stocks whose spreads the page opens with
+
 [dashboard]                              # the website built by .github/workflows/dashboard.yml
 years = 25                               # price history used for the "what happened next" checks
 chart_years = 15                         # price history shown on the stock pages

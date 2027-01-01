@@ -51,6 +51,7 @@ An interactive website for the same list of stocks, rebuilt every weekday evenin
 
 - **Today**: new EMA 50/200 crosses, stocks about to cross, stocks at a ±2σ or ±3σ line
 - **Shortlist**: stocks and options that pass three fixed rules, the case for and against each one, and a record of how past picks did
+- **Put spreads**: large stocks that fit the put credit spread checklist, closest to an entry first, with the best spreads and scenarios for the first five
 - **Screener**: ready-made screens, your own filters, saved screens, sortable columns, *Copy for TradingView*
 - **EMA crosses** and **2,500-day**: what crossed, what is close, and what followed past signals
 - **Fundamentals**: colour-coded numbers and a fair value you can change with sliders
@@ -67,6 +68,8 @@ How each number is worked out is on the site's *Method* page. The code:
 | `dashboard/build.py` | Writes `site/data/` |
 | `dashboard/shortlist.js` | The Shortlist's rules, its arguments for and against, and its record |
 | `data/picks.csv`, `data/option_picks.csv`, `data/members.csv` | Every pick with its results, and which stocks were on the list when. Written by the workflow, so don't edit them. |
+| `run_spreads.py`, `vol_edge/spreads.py`, `vol_edge/occ.py` | The Put spreads list: the daily run, the rules, and option volumes |
+| `data/spreads/` | The latest Put spreads list, its stocks and their option volumes. Written by the workflow. |
 | `research/` | The tests behind the figures quoted on the site |
 | `site/model.js` | Fair value, colour thresholds and scores. Change a threshold here and every page follows. |
 | `site/app.js`, `site/charts.js`, `site/style.css` | The pages |
@@ -74,6 +77,18 @@ How each number is worked out is on the site's *Method* page. The code:
 To see it locally: `python -m dashboard.build`, `node dashboard/shortlist.js --log cache` (a practice log, so the real record stays untouched), then `python -m http.server -d site` and open http://localhost:8000.
 
 **First-time setup:** Settings → Pages → Source → **GitHub Actions**. After that the workflow publishes by itself. The site is public, like this repo.
+
+## Put spreads
+
+`run_spreads.py` runs with the daily screen, while quotes are live, and writes `data/spreads/latest.json`. The page reads that file straight from the repo, so the list is up within minutes of the run and doesn't wait for the evening rebuild.
+
+1. **Stocks:** every US listing worth US$30B or more, including ADRs such as TSM and ASML. TradingView doesn't count those as primary listings, so the rest of the site leaves them out. They need a rising 200-week average, implied volatility of 30–55%, and busy options. Volumes come from the Options Clearing Corporation's monthly file.
+2. **Order:** closest to the 200-week average first. From 5% below it to 10% above counts as near support. There, a bounce over five sessions and raised volatility move a stock up.
+3. **Spreads:** about 30 days out, ending before earnings, a 70–80% chance of profit, at most $5 wide and a $500 loss per contract.
+
+If Yahoo refuses too many requests, the run stops and the last list stays up. Stocks it couldn't read are named on the page. Outside market hours, `python run_spreads.py --force` uses the closing quotes, which are wide.
+
+`python -m research.put_spreads` replays the rules since 2006. Near support won 70% of the time, against 67% for any week. Waiting for a bounce or raised volatility added nothing.
 
 ## Settings
 
@@ -86,6 +101,10 @@ Edit `config.toml` and commit. The main ones:
 | `forecast.pull_toward_normal` | 0.25 | How much to assume volatility reverts to normal |
 | `signal.min_edge` | 3.0 | Vol points needed to call something cheap or expensive |
 | `options.max_rel_spread` | 0.10 | Liquidity filter |
+| `spreads.min_market_cap` | 30B | Size cut-off for the Put spreads page |
+| `spreads.max_loss` / `max_width` | 500 / 5 | Largest loss per contract and distance between strikes, in US$ |
+| `spreads.pop` | 0.70 to 0.80 | Chance of profit to aim for |
+| `spreads.option_volume` | 100k, 25k, 5k | The levels offered on the page. It opens on the first. |
 | `dashboard.reddit` | true | Show Reddit mentions on the website |
 
 ## Phone alerts (optional)

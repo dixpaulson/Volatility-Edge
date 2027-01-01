@@ -5,7 +5,7 @@
   const main = $("#main"), KEY = "fifty-b-1";
 
   /* ---------- what the viewer has set, remembered in this browser ---------- */
-  const S = { stars: [], mode: "chan", scope: "outer", cols: "overview", preset: "all", sector: "", filters: [], sort: null, saved: [], look: 10,
+  const S = { stars: [], mode: "chan", scope: "outer", cols: "overview", preset: "all", sector: "", filters: [], sort: null, saved: [], look: 10, busy: 1e5,
     rate: 0, growth: 1, w: { value: 50, trend: 30, mood: 20 }, chart: "crosses", span: {} };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } };
@@ -169,6 +169,12 @@
   const panel = (id, title, sub, body, pre) => `<section class="panel" id="${id}"><h3>${title}</h3><p class="sub">${sub}</p>${body}${pre ? `<a class="more" href="#screener" data-pre="${pre}">Open in the screener</a>` : ""}</section>`;
   const seg = (id, opts, cur, label) => `<div class="seg" id="${id}" role="group" aria-label="${esc(label)}">${opts.map(([v, t]) => `<button data-v="${v}" aria-pressed="${String(v) === String(cur)}">${esc(t)}</button>`).join("")}</div>`;
   const onSeg = (id, fn) => { const e = $("#" + id); if (e) e.onclick = ev => { const b = ev.target.closest("button"); if (b) fn(b.dataset.v); }; };
+  const copyList = async (b, tickers, box) => {
+    const t = tickers.join(",");
+    try { await navigator.clipboard.writeText(t); b.textContent = `Copied ${tickers.length} tickers`; }
+    catch { box.innerHTML = `<div class="build"><label for="cp-t" style="flex-basis:100%">Copy this list, then paste it into a TradingView watchlist</label><textarea id="cp-t" rows="3" style="width:100%;border-radius:10px;padding:10px;font:inherit" readonly>${esc(t)}</textarea></div>`; $("#cp-t").select(); }
+    setTimeout(() => { b.textContent = "Copy for TradingView"; }, 2500);
+  };
   const modeSeg = id => seg(id, [["chan", "Trend channel"], ["flat", "Flat average"]], S.mode, "How the 2,500-day lines are drawn");
 
   /* ---------- Today ---------- */
@@ -241,6 +247,94 @@
     $$("[data-to]").forEach(a => { a.onclick = e => { e.preventDefault(); $("#" + a.dataset.to).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" }); }; });
   }
 
+  /* ---------- Put spreads ---------- */
+  /* The list is made during market hours and the site is rebuilt in the evening, so the newest copy is read from the repository. */
+  const SPREADS = ["data/spreads.json", "https://raw.githubusercontent.com/dixpaulson/Volatility-Edge/main/data/spreads/latest.json"];
+  let SP, asked = null, extra = null, allRows = false;
+  const kindOf = {};
+  const loadSpreads = () => asked ||= Promise.all(SPREADS.map(u => fetch(u, { signal: AbortSignal.timeout(6000) }).then(r => r.ok ? r.json() : null).catch(() => null)))
+    .then(a => { SP = a.filter(x => x && x.rows && x.meta).sort((x, y) => Date.parse(y.meta.at) - Date.parse(x.meta.at))[0] || null; });
+  const STAGE = { 2: ["Near support", "good"], 1: ["Getting close", ""], 0: ["Wait", ""], "-1": ["Below support", "bad"] };
+  const KIND = { best: "Best fit", half: "Half the risk", safer: "Safer" };
+  const WHY = { thin: "too thinly traded", "no quotes": "no quotes", "none fits": "none fits the limits" };
+  const cash = v => (v < 0 ? "−$" : "$") + comma(Math.abs(Math.round(v))), gain = v => `<span class="${v > 0 ? "good" : v < 0 ? "bad" : ""}">${v > 0 ? "+" : ""}${cash(v)}</span>`;
+  const strike = k => "$" + (k % 1 ? comma(k, 2).replace(/0$/, "") : comma(k)), pc = v => Math.round(100 * v) + "%";
+  const whyNot = r => r.why === "earnings" ? `reports ${isoShort(r.earn)}` : WHY[r.why] || "none today";
+  const signs = r => [[r.stage === 2, "not near support"], [r.w1 > 0, "no bounce yet"], [r.iv_up, "IV not raised"]];
+
+  function spreads() {
+    if (SP === undefined) {
+      main.innerHTML = `<section class="band"><div class="wrap"><h1>Put spreads</h1><p>Loading the latest option prices.</p></div></section>`;
+      loadSpreads().then(() => { if (location.hash === "#spreads") spreads(); });
+      return;
+    }
+    if (!SP) { asked = null; SP = undefined; main.innerHTML = `<section class="band"><div class="wrap"><h1>The spread list did not load</h1><p>Check your connection and open this page again.</p></div></section>`; return; }
+    Charts.clear();
+    const m = SP.meta, busy = m.option_volume.includes(S.busy) ? S.busy : m.option_volume[0], rows = SP.rows.filter(r => r.ov >= busy), [day, clock] = m.at.split("T"), hh = +clock.slice(0, 2);
+    const near = rows.filter(r => r.stage === 2), close = rows.filter(r => r.stage === 1), first = rows.filter(r => r.sp.length).slice(0, m.shown), before = first.length ? rows.slice(0, rows.indexOf(first[first.length - 1])).filter(r => !r.sp.length) : [];
+    const age = (Date.now() - Date.parse(m.at)) / 864e5, gone = Object.keys(m.missing || {}).filter(t => m.missing[t] >= busy);
+    if (extra && (!rows.some(r => r.t === extra) || first.some(r => r.t === extra))) extra = null;
+    lastList = rows.map(r => r.t).filter(t => BY[t]);
+    main.innerHTML = `<section class="band"><div class="wrap"><h1>${near.length ? `${plural(near.length, "stock is", "stocks are")} near support` : "No stock is near support"}</h1>
+      <p>Stocks that pass step 1 of the put spread checklist, closest to an entry first. ${m.live ? `Option prices from ${hh > 12 ? hh - 12 : hh}:${clock.slice(3, 5)} ${hh < 12 ? "am" : "pm"} ET on ${iso(day)}.` : `Option prices from the close on ${iso(day)}, when quotes are wide.`}</p>
+      <div class="figs num">${[["list", rows.length, "pass step 1"], ["five", near.length, "near support"], ["list", close.length, "getting close"]].map(([k, n, w]) => `<a href="#spreads" data-to="ps-${k}"><b>${n}</b><span>${w}</span></a>`).join("")}</div></div></section>
+      <section class="sec wrap anchor" id="ps-list"><div class="head"><div><h2>The list</h2><p>Worth ${bigMoney(m.min_market_cap)} or more, implied volatility of ${m.iv[0]}% to ${m.iv[1]}%, and a rising ${m.weeks}-week average. Tap a stock for its spreads.</p></div>
+        <div>${seg("busy", m.option_volume.map(v => [v, comma(v) + "+"]), busy, "Option contracts traded a day")}<p class="small" style="margin-top:4px">option contracts a day</p></div></div>
+        ${age > 4.5 ? `<div class="note">These prices are ${Math.floor(age)} days old, so the daily run has missed some sessions.</div>` : ""}${gone.length ? `<div class="note">Yahoo gave no usable answer for ${esc(gone.join(", "))}, so ${gone.length === 1 ? "it is" : "they are"} missing today.</div>` : ""}<div id="ps-table"></div><p style="margin-top:14px"><button class="btn ghost" id="ps-copy">Copy for TradingView</button></p><div id="ps-box"></div></section>
+      <section class="sec wrap anchor" id="ps-five"><div class="head"><div><h2>${first.length === 1 ? "The closest one" : `The first ${["", "", "two", "three", "four", "five"][first.length] || first.length}`}</h2><p>Per contract, in US dollars, sold at the middle of the quotes. Check the live price before you trade.</p></div></div>
+        ${before.length ? `<p class="small sub">Skipped for now: ${before.map(r => `${esc(r.t)} (${esc(whyNot(r))})`).join(", ")}.</p>` : ""}<div class="spreads" id="ps-cards"></div>${first.length ? "" : `<div class="note">No stock on this list has a spread that fits the limits today.</div>`}</section>
+      <section class="sec wrap"><div class="two"><div class="panel"><h3>How to read the odds</h3><p style="margin-top:8px">They come from the option prices, so a spread sold at the middle breaks even on average before costs. What can tip it your way is support that holds, or options that cost more than the stock's swings justify.</p><p style="margin-top:10px">Losses are bigger than wins. A $5 spread sold for $1.00 makes $100 or loses up to $400, so one full loss takes four wins to earn back. The stop is there to keep losses smaller, but a stock that gaps down overnight can jump past it.</p></div>
+        <div class="panel" id="ps-test"><h3>Does waiting for support help?</h3><p style="margin-top:8px">Only a little. Replayed every week since 2006 with modelled option prices, spreads opened near support made money 70% of the time, against 67% for any week that passed step 1. They kept $14 of every $100 collected, against $8.</p><p style="margin-top:10px">Waiting for a bounce or for raised volatility added nothing, and opening at an old one-year low did worse, at 62%. All of these figures are flattered, because companies that failed aren't on today's list. If trading costs 10% of the credit each way instead of 5%, the $14 shrinks to $4. <a href="#method">How it works</a></p></div></div></section>`;
+    const list = () => {
+      const n = allRows || rows.length < 16 ? rows.length : 12, num = v => `<td>${v}</td>`;
+      $("#ps-table").innerHTML = rows.length ? `<div class="scroll"><table><thead><tr><th scope="col" class="name">Stock</th>${[["To support", `Price against its ${m.weeks}-week average`], ["Step 2", "Near support, up over five sessions, and implied volatility raised"], ["Best spread", "Sell the first strike, buy the second"], ["You collect", "Per contract, at the middle of the quotes"], ["Most you lose", "Per contract"], ["Chance", "Chance of any profit at expiry, from the option prices"], ["IV", "Implied volatility for this expiry, which leaves out earnings"], ["1 week", ""], ["1 month", ""], ["Averages", "Whether the 20, 50 and 200-day averages are rising"], ["Contracts a day", "Average over " + m.month], ["Next earnings", ""]].map(([h, t]) => `<th scope="col" title="${esc(t)}">${h}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, n).map(r => {
+        const b = r.sp[0], sg3 = signs(r), miss = sg3.filter(x => !x[0]).map(x => x[1]), dim = r.stage === 2 ? "" : ` class="na"`;
+        return `<tr><td class="name"><a href="#spreads" data-card="${esc(r.t)}"><b>${esc(r.t)}</b><i>${esc(r.n)}</i></a></td><td class="${r.stage === 2 ? "good" : ""}">${f("pct+", r.dist)}<small>${STAGE[r.stage][0]}</small></td><td>${r.stage === 2 ? `${3 - miss.length} of 3<small>${miss[0] || "all there"}</small>` : `–`}</td>
+          ${b ? `<td${dim}>${strike(b.s)} / ${strike(b.l)}<small>${isoShort(r.exp)}</small></td>${[cash(b.c * 100), cash(b.loss), pc(b.pop)].map(v => `<td${dim}>${v}</td>`).join("")}` : `<td class="na">–<small>${esc(whyNot(r))}</small></td>${num("–").repeat(3)}`}
+          <td>${r.iv.toFixed(0)}%<small>${has(r.fc) ? `forecast ${r.fc.toFixed(0)}%` : ""}</small></td>${num(f("pct+", r.w1))}${num(f("pct+", r.m1))}<td>${r.up.map(u => `<span class="${u ? "good" : "bad"}">${u ? "▲" : "▼"}</span>`).join(" ")}<small>20, 50, 200</small></td>${num(r.ov >= 1e6 ? (r.ov / 1e6).toFixed(1) + "M" : comma(Math.round(r.ov / 1e3)) + "k")}<td>${r.earn ? isoShort(r.earn) : "–"}</td></tr>`;
+      }).join("")}</tbody></table></div>${rows.length > n ? `<p style="margin-top:14px"><button class="btn" id="ps-more">Show all ${rows.length}</button></p>` : ""}` : `<div class="note">No stock passes step 1 at this volume.</div>`;
+      const b = $("#ps-more"); if (b) b.onclick = () => { allRows = true; list(); };
+    };
+    const card = r => {
+      const k = r.sp.find(x => x.kind === kindOf[r.t]) || r.sp[0], tick = (ok, text, v) => `<li><span class="d ${ok === null ? "" : ok ? "good" : "bad"}" aria-label="${ok === null ? "Neutral" : ok ? "Yes" : "No"}">${ok === null ? "•" : ok ? "✓" : "✕"}</span><span>${text}</span><b>${v}</b></li>`;
+      const gap = has(r.fc) ? r.iv - r.fc : null, tv = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(r.tv)}&interval=W`;
+      const head = `<h3><a href="${BY[r.t] ? href(esc(r.t)) : tv}"${BY[r.t] ? "" : ` target="_blank" rel="noopener"`}><b>${esc(r.t)}</b> <span>${esc(r.n)}, ${money(r.price)}</span></a><span class="pill ${STAGE[r.stage][1]}">${STAGE[r.stage][0]}</span></h3>
+        ${r.stage === 2 ? "" : `<div class="note">${r.stage < 0 ? `It has already fallen through its average, so there is no support to lean on. The checklist says stay out.` : `It would have to fall ${f("pct", 1 - r.avg / r.price)} to reach its average, so the checklist says wait.`}${k ? " This is what a spread would look like today." : ""}</div>`}`;
+      const check = `<ul class="check">${tick(r.stage === 2, `${f("pct", Math.abs(r.dist))} ${r.dist >= 0 ? "above" : "below"} its ${m.weeks}-week average`, money(r.avg))}${tick(r.w1 > 0, r.w1 > 0 ? "Bounced: up over five sessions" : "No bounce yet: down over five sessions", f("pct+", r.w1))}${r.why === "earnings" ? tick(null, "Implied volatility, including the report", r.iv.toFixed(0) + "%") : tick(!!r.iv_up, `Implied volatility ${r.iv_up ? "is raised" : "isn't raised"}${has(r.ivp) ? `: above ${Math.round(r.ivp)}% of the past year` : ""}`, r.iv.toFixed(0) + "%") + (gap === null ? "" : tick(gap >= 3 ? true : gap <= -3 ? false : null, `Options look ${gap >= 3 ? "expensive, which suits a seller" : gap <= -3 ? "cheap, so a seller is underpaid" : "fairly priced"}`, `forecast ${r.fc.toFixed(0)}%`))}</ul>
+        <div class="ps-chart"></div><p class="small sub">Five years by week. <span class="ps-avg">${m.weeks}-week average</span>${k ? `, <span class="ps-k">${strike(k.s)} strike</span>` : ""}. Earlier low: ${money(r.low)} on ${iso(r.low_on)}.</p>
+        <p class="small"><a href="${tv}" target="_blank" rel="noopener">Weekly chart in TradingView</a>${BY[r.t] ? ` · <a href="${href(esc(r.t))}">${esc(r.t)} page</a>` : ""}</p>`;
+      if (!k) return head + `<p>${r.why === "earnings" ? `It reports on ${iso(r.earn)}, before any expiry about a month away. The checklist keeps spreads out of earnings week, so look again after the report.` : `No spread today: ${esc(whyNot(r))}.`}</p>` + check;
+      const got = k.c * 100, full = Math.round(100 * k.full), low = Math.round(100 * k.max), fits = Math.floor(m.max_loss / k.loss), wide = (k.c - k.lo) / k.c > .5;
+      return head + `${r.sp.length > 1 ? seg("k-" + r.t, r.sp.map(x => [x.kind, KIND[x.kind]]), k.kind, "Which spread") : ""}
+        <div><p class="big">Sell ${strike(k.s)}, buy ${strike(k.l)}</p><p class="sub">Puts expiring ${iso(r.exp)}, ${r.dte} days</p></div>
+        <dl class="mini num"><div><dt>You collect</dt><dd>${cash(got)}</dd></div><div><dt>Most you lose</dt><dd>${cash(k.loss)}</dd></div><div><dt>Chance of profit</dt><dd>${pc(k.pop)}</dd></div></dl>
+        <table class="scen num"><thead><tr><th scope="col">If ${esc(r.t)} ends ${isoShort(r.exp)}</th><th scope="col">Odds</th><th scope="col">Result</th></tr></thead><tbody>
+          <tr><td>above ${strike(k.s)}, a fall of less than ${f("pct", 1 - k.s / r.price)}</td><td>${full}%</td><td>${gain(got)}</td></tr><tr><td>between the strikes, even at ${money(k.be)}</td><td>${Math.max(0, 100 - full - low)}%</td><td>in between</td></tr><tr><td>below ${strike(k.l)}</td><td>${low}%</td><td>${gain(-k.loss)}</td></tr></tbody>
+          <thead><tr><th scope="col" colspan="2">If you close early</th><th scope="col">Result</th></tr></thead><tbody>
+          <tr><td colspan="2">75% earned: closing costs ${money(k.c / 4)}</td><td>${gain(got * .75)}</td></tr><tr><td colspan="2">Stop: closing costs ${money(k.c * 2)}, or ${esc(r.t)} falls below ${strike(k.s)}</td><td>about ${gain(-got)}</td></tr></tbody></table>
+        <p class="small">${k.stop[0] > k.s ? `Set a price alert near ${k.stop[0] >= 50 ? cash(Math.ceil(k.stop[0])) : money(k.stop[0])}. That's where the stop would be in a week.` : `Set a price alert at ${strike(k.s)}, the strike you sell.`}</p>
+        <p class="small sub">${wide ? `The quotes run from ${money(k.lo)} to ${money(k.hi)}, so ${money(k.c)} is only a guide. Check the live quote.` : `Start a limit order near ${money(k.c)}. The quotes run from ${money(k.lo)} to ${money(k.hi)}.`} ${fits > 1 ? `${fits} of these fit inside a ${cash(m.max_loss)} loss. ` : ""}${r.earn ? `Next earnings ${isoShort(r.earn)}, after it expires.` : "No earnings date found, so check it."}</p>` + check;
+    };
+    const fill = (e, r) => {
+      e.innerHTML = card(r);
+      const k = r.sp.find(x => x.kind === kindOf[r.t]) || r.sp[0], w = r.wk, cal = m.cal.slice(w.s);
+      Charts.price($(".ps-chart", e), { cal, a: 0, b: w.c.length - 1, close: w.c, h: 210, log: true, money: v => v >= 10 ? axis(v) : money(v), aria: `${r.t} by week with its ${m.weeks}-week average`,
+        lines: [{ name: `${m.weeks}-week average`, color: "var(--slow)", at: j => w.a[j] }, ...(k ? [{ name: "Strike you sell", color: "var(--accent)", dash: "6 5", at: () => k.s }] : [])] });
+      onSeg("k-" + r.t, v => { kindOf[r.t] = v; fill(e, r); });
+    };
+    const cards = () => {
+      const show = [...(extra ? [rows.find(r => r.t === extra)] : []), ...first];
+      $("#ps-cards").innerHTML = show.map(r => `<article class="panel pick anchor" id="c-${esc(r.t)}"></article>`).join("");
+      show.forEach(r => fill($(`#c-${CSS.escape(r.t)}`), r));
+    };
+    const jump = e => e && e.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" });
+    list(); cards();
+    onSeg("busy", v => { S.busy = +v; extra = null; save(); const y = scrollY; spreads(); scrollTo(0, y); });
+    $("#ps-copy").onclick = e => copyList(e.target, rows.map(r => r.tv), $("#ps-box"));
+    $("#ps-table").onclick = e => { const a = e.target.closest("[data-card]"); if (!a) return; e.preventDefault(); const t = a.dataset.card; if (!first.some(r => r.t === t)) { extra = t; cards(); } jump($(`#c-${CSS.escape(t)}`)); };
+    $$("[data-to]").forEach(a => { a.onclick = e => { e.preventDefault(); jump($("#" + a.dataset.to)); }; });
+  }
+
   /* ---------- Screener ---------- */
   const applyPreset = k => { S.preset = k; const p = PRE[k]; if (p[2]) S.cols = p[2]; S.sort = p[3] || S.sort; shown = 60; save(); };
   function screener() {
@@ -297,12 +391,7 @@
       $$("#wt input").forEach(fill);
       $("#wt").oninput = e => { const k = e.target.id.slice(2); S.w[k] = +e.target.value; $("#o-" + k).textContent = S.w[k]; if (S.w.value + S.w.trend + S.w.mood === 0) S.w.value = 5; recalc(); save(); draw(); };
     };
-    $("#copy").onclick = async e => {
-      const t = lastList.map(x => BY[x].tv).join(","), b = e.target;
-      try { await navigator.clipboard.writeText(t); b.textContent = `Copied ${lastList.length} tickers`; }
-      catch { box.innerHTML = `<div class="build"><label for="cp-t" style="flex-basis:100%">Copy this list, then paste it into a TradingView watchlist</label><textarea id="cp-t" rows="3" style="width:100%;border-radius:10px;padding:10px;font:inherit" readonly>${esc(t)}</textarea></div>`; $("#cp-t").select(); }
-      setTimeout(() => { b.textContent = "Copy for TradingView"; }, 2500);
-    };
+    $("#copy").onclick = e => copyList(e.target, lastList.map(x => BY[x].tv), box);
     draw();
   }
 
@@ -391,7 +480,7 @@
     const r = BY[t];
     if (!r) { main.innerHTML = `<section class="band slim"><div class="wrap"><h1>${esc(t)} is not on the list</h1><p><a href="#screener">Back to the screener</a></p></div></section>`; return; }
     const i = lastList.indexOf(t), prev = i > 0 ? lastList[i - 1] : null, next = i >= 0 && i < lastList.length - 1 ? lastList[i + 1] : null;
-    const l = L(r), cf = r.chan, fv0 = r.fv, back = { screener: "Screener", crosses: "EMA crosses", lines: "2,500-day", fundamentals: "Fundamentals", shortlist: "Shortlist", today: "Today" }[backTo] || "Screener";
+    const l = L(r), cf = r.chan, fv0 = r.fv, back = { screener: "Screener", crosses: "EMA crosses", lines: "2,500-day", fundamentals: "Fundamentals", shortlist: "Shortlist", spreads: "Put spreads", today: "Today" }[backTo] || "Screener";
     const sec = CTX.sector[r.sector];
     const bench = k => ({ fpe: sec.fpe, pe: sec.pe, eve: sec.eve, pb: sec.pb, ps: sec.ps, gm: sec.gm }[k]);
     const item = k => { const v = get(r, k); if (v === null) return ""; const p = r.pts[k], c = p === null ? "" : colour(p), b = bench(k); return `<li><span class="d ${c === "mid" ? "" : c}" aria-label="${{ good: "Good", bad: "Weak", mid: "Average" }[c] || "Not scored"}">${{ good: "✓", bad: "✕", mid: "•" }[c] || ""}</span><span>${esc(M[k].n)}${has(b) ? `<small>Sector middle ${f(M[k].f, b)}</small>` : ""}</span><b>${f(M[k].f, v)}</b></li>`; };
@@ -504,9 +593,15 @@
       <li><b>Options:</b> that day's reading, taken during market hours, with at least 500 contracts open at the strike. The corrected forecast must differ from the price of volatility by 3 points and 10%, after half the bid-ask spread.</li></ul>
       <p>The arguments for and against are written from the same data by fixed rules, strongest first. A pick counts as bought at the close after it appears. Its results after 20, 60, 120 and 250 sessions are compared with the average of every stock that was on the list that day, including those that have left since. A stock that drops off and returns within 20 sessions is the same pick. Option picks are right when the volatility that follows is above the price paid, or below the price received.</p>
       <p>The 5.6 points quoted for strong stocks come from the monthly record of companies already worth $20 billion at the time. The rule was chosen from about 30 that were tried, which flatters it too. The two funds are MTUM since 2013 and SPMO since 2015, against SPY.</p>
+      <h2>Put spreads</h2><p>The list is made once a day while the market is open. It covers US listings worth $30 billion or more, foreign companies included, so it is wider than the rest of the site.</p><ul>
+      <li><b>Step 1, the stock:</b> implied volatility of 30% to 55%, a 200-week average higher than it was 13 weeks ago, and options that trade at least as often as the level you pick. That is the average over the last full month, from the Options Clearing Corporation. The checklist wants the 20, 50 and 200-period averages all rising, but a stock that has just dropped to support nearly always fails that on the short ones. So the list shows the daily averages without requiring them.</li>
+      <li><b>Step 2, the entry:</b> near support means from 5% below the 200-week average to 10% above it, and getting close means up to 25% above it. Near support, stocks that are up over five sessions or have raised volatility come first, then the closest. Volatility counts as raised when it is above 70% of the past year's 20-day readings.</li>
+      <li><b>Step 3, the spread:</b> the expiry closest to 30 days that ends before the next earnings report, from 18 to 45 days. The best fit is as wide as three limits allow: $5, a $500 loss, and 0.6 of the stock's expected move. Among those it is the one closest to a 75% chance of profit, allowing for the cost of trading it. Half the risk is at most half as wide. Safer sits further below the price, with a chance of up to 85%.</li></ul>
+      <p>Credits are the middle of the bid and ask. The odds are Black-Scholes at each option's own implied volatility. That volatility is for the expiry used, which leaves out earnings, so it can be lower than the figure your broker shows. The alert price is where closing would cost twice the credit in a week if volatility stayed the same. A jump in volatility brings it closer.</p>
+      <p>The test opened one 28-day spread a week on every stock that passed step 1 that day, 63,217 in all, with the checklist's exits and 5% of the credit lost to trading costs each way. Old option prices aren't available, so they were modelled with a formula that explains 90% of the differences between the real implied volatilities of 231 stocks on 31 December 2026. Near support, results beat the average stock of the same month by $6 per $100 collected, which is borderline evidence (t 2.1). <code>research/put_spreads.py</code> repeats it.</p>
       <h2>Volatility forecasts</h2><p>The <b>forecast</b> blends the stock's own volatility over 10, 20, 60 and 250 days, like the Volatility Edge indicator. It includes past earnings jumps, but the options checked expire before the next report, and volatile spells fade. So it runs high for volatile stocks. The <b>corrected forecast</b> is 1.38 × (forecast × the same forecast with jump days capped)<sup>0.451</sup>, adjusted for the trading days left before expiry. For stocks with a forecast of 35% or more, from 2008 to 2026, the forecast averaged 52% and the corrected one 45%, and 46% followed. Weeks with earnings were left out of that test, going by unusual volume.</p>
       <h2>Mood</h2><p>45% analysts (ratings, targets, changes in 60 days), 40% headlines, 15% short interest. Where Yahoo has no usable short interest, as for several big banks, the other two carry the score. Yahoo's list of analyst changes can run weeks behind, so recent ones are also read from headlines. Headline tone is a word-and-pattern score on headlines that name the company, so it misses sarcasm and context. On 100 headlines read by hand it matched 77 times and was flatly wrong once. Some rules were adjusted on that same sample, so expect a little worse. ${m.reddit ? "Reddit counts come from ApeWisdom and show attention only, so they are not part of the score. Tickers that are everyday words (ALL, NOW, ICE) have no count." : "Reddit counts were not available for this update."}</p>
-      <h2>Sources</h2><p>Prices, statements, estimates, ratings and headlines: Yahoo Finance. Options readings: the Volatility Edge screen in the same repository. ${m.stale && Object.keys(m.stale).length ? "Some stocks are on earlier data because Yahoo refused a request: " + esc([...new Set(Object.values(m.stale).flat())].slice(0, 30).join(", ")) + "." : ""} Yahoo's figures can be late or wrong, so check the company's filing before acting on one. This is a research tool, not advice.</p></section>`;
+      <h2>Sources</h2><p>Prices, statements, estimates, ratings and headlines: Yahoo Finance. Options readings: the Volatility Edge screen in the same repository. Option volumes: the Options Clearing Corporation. ${m.stale && Object.keys(m.stale).length ? "Some stocks are on earlier data because Yahoo refused a request: " + esc([...new Set(Object.values(m.stale).flat())].slice(0, 30).join(", ")) + "." : ""} Yahoo's figures can be late or wrong, so check the company's filing before acting on one. This is a research tool, not advice.</p></section>`;
   }
 
   /* ---------- search, stars, routing ---------- */
@@ -525,7 +620,7 @@
     const p = e.target.closest("[data-pre]");
     if (p) { S.filters = []; S.sector = ""; applyPreset(p.dataset.pre); if (location.hash === "#screener") route(); }
   });
-  const VIEWS = { today, shortlist, screener, crosses, lines, fundamentals, method };
+  const VIEWS = { today, shortlist, spreads, screener, crosses, lines, fundamentals, method };
   function route() {
     const h = location.hash.slice(1) || "today", st = h.startsWith("s-"), v = st ? null : VIEWS[h] ? h : "today";
     Charts.clear();

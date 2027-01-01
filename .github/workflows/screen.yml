@@ -58,6 +58,11 @@ jobs:
           if [ -n "${{ inputs.limit }}" ] && [ "${{ inputs.limit }}" != "0" ]; then ARGS="$ARGS --limit ${{ inputs.limit }}"; fi
           python run_screen.py $ARGS
 
+      - name: Find put spreads
+        if: github.event_name != 'schedule' || steps.gate.outputs.go == 'true'
+        continue-on-error: true # the screen's own results are saved either way, and the last spread list stays
+        run: python run_spreads.py ${{ inputs.force && '--force' || '' }}
+
       - name: Save results to the repo
         if: github.event_name != 'schedule' || steps.gate.outputs.go == 'true'
         run: |

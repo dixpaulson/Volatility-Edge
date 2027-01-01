@@ -210,6 +210,9 @@ def main(argv=None) -> int:
         for t in order[i:i + PER_FILE]:
             part[t] = {**on_calendar(closes[t], cal), **detail[t]}
         (out / "px" / f"{i // PER_FILE:02d}.json").write_text(json.dumps(clean(part), separators=(",", ":")))
+    spreads = ROOT / "data" / "spreads" / "latest.json"  # the page prefers a newer copy from the repository
+    if spreads.exists():
+        shutil.copy(spreads, out / "spreads.json")
     gone = left_the_list(ROOT / "data" / "members.csv", tickers, today)
     old = fetch.download_prices(gone, 2, log, tries=1) if gone else {}
     extra = {t: on_calendar(df["Close"], cal) for t, df in old.items() if df["Close"].reindex(cal).notna().any()}

@@ -25,7 +25,12 @@ def to_yahoo(ticker: str) -> str:
 
 
 def fetch_universe(min_market_cap: float, types: list[str], exchanges: list[str],
-                   timeout: int = 30) -> pd.DataFrame:
+                   timeout: int = 30, foreign: bool = False) -> pd.DataFrame:
+    """Stocks above `min_market_cap`, largest first.
+
+    TradingView calls a listing "primary" only in the company's home market, so the default leaves out TSM, ASML
+    and every other ADR. `foreign` keeps them, and second share classes such as GOOG.
+    """
     payload = {
         "markets": ["america"],
         "symbols": {"query": {"types": []}, "tickers": []},
@@ -34,9 +39,8 @@ def fetch_universe(min_market_cap: float, types: list[str], exchanges: list[str]
             {"left": "market_cap_basic", "operation": "egreater", "right": min_market_cap},
             {"left": "type", "operation": "in_range", "right": types},
             {"left": "exchange", "operation": "in_range", "right": exchanges},
-            {"left": "is_primary", "operation": "equal", "right": True},
-        ],
-        "columns": ["name", "description", "market_cap_basic", "exchange", "type"],
+        ] + ([] if foreign else [{"left": "is_primary", "operation": "equal", "right": True}]),
+        "columns": ["name", "description", "market_cap_basic", "exchange", "type", "typespecs"],
         "sort": {"sortBy": "market_cap_basic", "sortOrder": "desc"},
         "range": [0, 1000],
     }
@@ -45,8 +49,8 @@ def fetch_universe(min_market_cap: float, types: list[str], exchanges: list[str]
     data = resp.json().get("data", [])
     rows = []
     for item in data:
-        name, desc, cap, exch, typ = item["d"]
-        if "/" in name:  # preferred shares and other share-class oddities
+        name, desc, cap, exch, typ, specs = item["d"]
+        if "/" in name or (foreign and "preferred" in (specs or [])):  # preferred shares and other share-class oddities
             continue
         rows.append({"tv_symbol": item["s"], "ticker": name, "yahoo": to_yahoo(name),
                      "name": desc, "market_cap": cap, "exchange": exch, "type": typ})
@@ -56,10 +60,10 @@ def fetch_universe(min_market_cap: float, types: list[str], exchanges: list[str]
     return df.drop_duplicates("yahoo").reset_index(drop=True)
 
 
-def load_universe(cfg: dict, cache_path: Path, log=print) -> tuple[pd.DataFrame, str]:
+def load_universe(cfg: dict, cache_path: Path, log=print, foreign: bool = False) -> tuple[pd.DataFrame, str]:
     """Fresh list from TradingView, falling back to the cached list. Returns (df, source)."""
     try:
-        df = fetch_universe(cfg["min_market_cap"], cfg["types"], cfg["exchanges"])
+        df = fetch_universe(cfg["min_market_cap"], cfg["types"], cfg["exchanges"], foreign=foreign)
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         df.to_csv(cache_path, index=False)
         return df, "TradingView screener"

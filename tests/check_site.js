@@ -16,4 +16,8 @@ for (const r of rows) { const f = String(r.f).padStart(2, "0"); files[f] ??= JSO
 say(bad <= 3, `${bad} stocks where the chart and the table disagree`);
 const up = rows.filter(r => r.up).length;
 console.log(`${rows.length} stocks to ${meta.asof}: ${up} in an uptrend, ${rows.filter(r => r.fv.ok).length} fair values, ${rows.reduce((a, r) => a + r.news.n, 0)} headlines, ${rows.filter(r => r.reddit).length} with Reddit counts, stale: ${JSON.stringify(Object.fromEntries(Object.entries(meta.stale || {}).map(([k, v]) => [k, v.length])))}`);
+try { // the Put spreads page says so itself when its file is missing or damaged, so that never holds the rest of the site back
+  const { meta: m, rows: q } = JSON.parse(fs.readFileSync(path.join(dir, "spreads.json")));
+  console.log(`Put spreads from ${m.at}: ${q.length} stocks, ${q.filter(r => r.stage === 2).length} near support, ${q.filter(r => r.sp.length).length} with a spread`);
+} catch (e) { console.log(`! Put spreads not checked: ${e.message}`); }
 if (problems.length) { console.error("Not publishing: " + problems.join("; ")); process.exit(1); }
