@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    paths: ["vol_edge/**", "tests/**", "run_screen.py", "requirements.txt"]
+    paths: ["vol_edge/**", "tests/**", "run_screen.py", "run_spreads.py", "requirements.txt"]
   pull_request:
   workflow_dispatch:
 

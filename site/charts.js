@@ -19,7 +19,7 @@ const Charts = (() => {
   addEventListener("pointerdown", e => { if (owner && !owner.contains(e.target)) hideTip(); });
 
   const live = new Map();
-  const ro = new ResizeObserver(es => { for (const e of es) { const d = live.get(e.target); if (d && Math.abs(d.w - e.contentRect.width) > 1) { d.w = e.contentRect.width; d.draw(d.w); } } });
+  const ro = new ResizeObserver(es => { for (const e of es) { const d = live.get(e.target); if (!e.target.isConnected) { ro.unobserve(e.target); live.delete(e.target); } else if (d && Math.abs(d.w - e.contentRect.width) > 1) { d.w = e.contentRect.width; d.draw(d.w); } } });
   function mount(el, draw) { const w = el.clientWidth || 320; live.set(el, { w, draw }); draw(w); ro.observe(el); }
   function clear() { for (const el of live.keys()) ro.unobserve(el); live.clear(); hideTip(); }
 
@@ -38,7 +38,7 @@ const Charts = (() => {
   }
   const path = pts => { let d = "", on = false; for (const [x, y] of pts) { if (y == null || !isFinite(y)) { on = false; continue; } d += (on ? "L" : "M") + n1(x) + " " + n1(y); on = true; } return d; };
   function dateTicks(cal, a, b, w) {
-    const n = b - a, out = [], every = n > 1500 ? 24 : n > 700 ? 12 : n > 380 ? 6 : n > 180 ? 3 : 1;
+    const n = (cal[b] - cal[a]) * 252 / 365, out = [], every = n > 1500 ? 24 : n > 700 ? 12 : n > 380 ? 6 : n > 180 ? 3 : 1;
     const want = Math.max(3, Math.floor(w / 62));
     let last = null;
     for (let i = a; i <= b; i++) {
@@ -171,10 +171,12 @@ const Charts = (() => {
     });
   }
 
-  /* price with overlays. spec: {cal, a, b, close, lines:[{name,color,width,dash,at(i)}], marks:[{i,dir}], log, money} */
+  /* price with overlays. spec: {cal, a, b, close, lines:[{name,color,width,dash,at(i)}], marks:[{i,dir}], log, money, h} */
+  let clips = 0;
   function price(el, spec) {
+    const clip = "cp" + ++clips;
     mount(el, w => {
-      const { cal, a, b, close, lines, marks = [], log, money } = spec, h = w < 560 ? 300 : 400, L = 2, R = 62, T = 14, B = 26, iw = w - L - R, ih = h - T - B, n = b - a;
+      const { cal, a, b, close, lines, marks = [], log, money } = spec, h = spec.h || (w < 560 ? 300 : 400), L = 2, R = 62, T = 14, B = 26, iw = w - L - R, ih = h - T - B, n = b - a;
       const stride = Math.max(1, Math.ceil(n / (iw * 1.3))), idx = [];
       for (let i = a; i < b; i += stride) idx.push(i);
       idx.push(b);
@@ -183,10 +185,10 @@ const Charts = (() => {
       const pad = log ? Math.log(hi / lo) * .05 : (hi - lo) * .06;
       const f = log ? Math.log : x => x, g0 = f(lo) - pad, g1 = f(hi) + pad;
       const X = i => L + iw * (i - a) / n, Y = v => v > 0 ? T + ih * (1 - (f(v) - g0) / (g1 - g0)) : null;
-      let s = `<svg viewBox="0 0 ${w} ${h}" height="${h}" role="img" aria-label="${esc(spec.aria)}"><defs><clipPath id="cp"><rect x="${L}" y="${T}" width="${iw}" height="${ih}"/></clipPath></defs>`;
+      let s = `<svg viewBox="0 0 ${w} ${h}" height="${h}" role="img" aria-label="${esc(spec.aria)}"><defs><clipPath id="${clip}"><rect x="${L}" y="${T}" width="${iw}" height="${ih}"/></clipPath></defs>`;
       for (const v of (log ? logTicks : ticks)(log ? Math.exp(g0) : g0, log ? Math.exp(g1) : g1, 5)) if (v > 0) s += `<line x1="${L}" x2="${w - R}" y1="${n1(Y(v))}" y2="${n1(Y(v))}" stroke="var(--line)"/><text x="${w - R + 7}" y="${n1(Y(v) + 4)}">${esc(money(v))}</text>`;
       for (const [i, t] of dateTicks(cal, a, b, iw)) if (X(i) > 14 && X(i) < w - R - 12) s += `<text x="${n1(X(i))}" y="${h - 6}" text-anchor="middle">${esc(t)}</text>`;
-      s += `<g clip-path="url(#cp)" fill="none" stroke-linejoin="round" stroke-linecap="round">`;
+      s += `<g clip-path="url(#${clip})" fill="none" stroke-linejoin="round" stroke-linecap="round">`;
       for (const l of lines) s += `<path d="${path(idx.map(i => { const v = l.at(i); return [X(i), v == null ? null : Y(v)]; }))}" stroke="${l.color}" stroke-width="${l.width || 2}" ${l.dash ? `stroke-dasharray="${l.dash}"` : ""} stroke-opacity="${l.op || 1}"/>`;
       s += `<path d="${path(idx.map(i => [X(i), Y(close[i])]))}" stroke="var(--price)" stroke-width="2"/></g>`;
       for (const m of marks) if (m.i >= a && m.i <= b) { const x = X(m.i), y = Y(m.at); s += m.dir > 0 ? `<path d="M${n1(x)} ${n1(y + 8)}l7 12h-14z" fill="var(--good)" stroke="var(--panel)" stroke-width="1.5"/>` : `<path d="M${n1(x)} ${n1(y - 8)}l7 -12h-14z" fill="var(--bad)" stroke="var(--panel)" stroke-width="1.5"/>`; }

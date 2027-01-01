@@ -153,6 +153,16 @@ svg text.on{fill:var(--ink);font-weight:600}
 .anchor{scroll-margin-top:12px}
 @media(max-width:860px){.anchor{scroll-margin-top:52px}}
 
+/* put spreads */
+.spreads{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));align-items:start}
+.spreads .pick h3{align-items:center}.spreads .note{margin:0}.spreads .pick .pill{flex:none;font:600 14px/1.5 var(--f);color:var(--ink)}
+.spreads .seg{align-self:start}.spreads .check{border-top:1px solid var(--line);padding-top:4px}.spreads .pick .small{margin-top:0}
+.ps-avg{color:var(--slow);font-weight:600}.ps-k{color:var(--accent);font-weight:600}
+.scen th,.scen td{padding:7px 0 7px 12px;vertical-align:top}
+.scen th:first-child,.scen td:first-child{padding-left:0;text-align:left;white-space:normal}
+.scen tbody+thead th{padding-top:14px}.scen td:last-child{font-weight:600}
+.scen tbody tr:hover td{background:none}
+
 /* stock page */
 .crumb{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;font-size:15px;font-weight:600;margin-bottom:10px}
 .crumb a{padding-block:8px}
